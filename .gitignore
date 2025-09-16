@@ -1,0 +1,13 @@
+# General
+.DS_Store
+.env
+.idea/
+.vscode/
+
+# Go-specific
+*.exe
+*.test
+*.prof
+/vendor/
+
+Thumbs.db
