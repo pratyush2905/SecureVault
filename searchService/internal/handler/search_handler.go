@@ -1,0 +1,102 @@
+// searchService/internal/handler/search_handler.go
+package handler
+
+import (
+    "net/http"
+    "strconv"
+    "time"
+
+    "searchService/internal/database"
+    "searchService/internal/models"
+    "github.com/gin-gonic/gin"
+    "github.com/google/uuid"
+)
+
+type SearchHandler struct {
+    repo *database.SearchRepository
+}
+
+func NewSearchHandler(repo *database.SearchRepository) *SearchHandler {
+    return &SearchHandler{repo: repo}
+}
+
+func (h *SearchHandler) SearchFiles(c *gin.Context) {
+    userID, err := uuid.Parse(c.MustGet("userID").(string))
+    if err != nil {
+        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+        return
+    }
+
+    var req models.SearchRequest
+    if err := c.BindQuery(&req); err != nil {
+        c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+        return
+    }
+
+    // Parse query parameters
+    if minSizeStr := c.Query("min_size"); minSizeStr != "" {
+        req.MinSize, _ = strconv.ParseInt(minSizeStr, 10, 64)
+    }
+    if maxSizeStr := c.Query("max_size"); maxSizeStr != "" {
+        req.MaxSize, _ = strconv.ParseInt(maxSizeStr, 10, 64)
+    }
+    if startDateStr := c.Query("start_date"); startDateStr != "" {
+        req.StartDate, _ = time.Parse(time.RFC3339, startDateStr)
+    }
+    if endDateStr := c.Query("end_date"); endDateStr != "" {
+        req.EndDate, _ = time.Parse(time.RFC3339, endDateStr)
+    }
+
+    results, err := h.repo.SearchFiles(req, userID)
+    if err != nil {
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "Search failed"})
+        return
+    }
+
+    c.JSON(http.StatusOK, results)
+}
+
+func (h *SearchHandler) GetFilterOptions(c *gin.Context) {
+    userID, err := uuid.Parse(c.MustGet("userID").(string))
+    if err != nil {
+        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+        return
+    }
+
+    options, err := h.repo.GetFilterOptions(userID)
+    if err != nil {
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get filter options"})
+        return
+    }
+
+    c.JSON(http.StatusOK, options)
+}
+
+func (h *SearchHandler) IndexFile(c *gin.Context) {
+    // Internal endpoint for file service to index files
+    if c.GetHeader("X-Internal-Request") != "true" {
+        c.JSON(http.StatusForbidden, gin.H{"error": "Internal endpoint only"})
+        return
+    }
+
+    var file models.FileDocument
+    if err := c.ShouldBindJSON(&file); err != nil {
+        c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+        return
+    }
+
+    if err := h.repo.IndexFile(file); err != nil {
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to index file"})
+        return
+    }
+
+    c.JSON(http.StatusOK, gin.H{"message": "File indexed successfully"})
+}
+
+func (h *SearchHandler) HealthCheck(c *gin.Context) {
+    c.JSON(http.StatusOK, gin.H{
+        "status":    "healthy",
+        "service":   "search",
+        "timestamp": time.Now().Format(time.RFC3339),
+    })
+}
