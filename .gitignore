@@ -11,3 +11,17 @@
 /vendor/
 
 Thumbs.db
+frontend-1
+# Local env files
+.env
+.env.*
+frontend/.env
+frontend/.env.*
+
+# Node artifacts
+frontend/node_modules/
+frontend/dist/
+
+# Test scripts
+test_integration.sh
+node_modules

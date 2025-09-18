@@ -14,20 +14,25 @@ func NewDB() (*sql.DB, error) {
 		log.Println("No .env file found")
 	}
 
-	host := getEnv("DB_HOST", "localhost")
-	port := getEnv("DB_PORT", "5432")
-	user := getEnv("DB_USER", "test1")
-	password := os.Getenv("DB_PASSWORD")
-	dbname := getEnv("DB_NAME", "vaultDb")
+	// Use DATABASE_URL if available, otherwise fall back to individual components
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		// Fall back to individual components
+		host := getEnv("DB_HOST", "localhost")
+		port := getEnv("DB_PORT", "5432")
+		user := getEnv("DB_USER", "postgres")
+		password := os.Getenv("DB_PASSWORD")
+		dbname := getEnv("DB_NAME", "file_service")
 
-	connStr := "user=" + user + " dbname=" + dbname + " host=" + host + " port=" + port + " sslmode=disable"
-	if password != "" {
-		connStr = "user=" + user + " password=" + password + " dbname=" + dbname + " host=" + host + " port=" + port + " sslmode=disable"
+		databaseURL = "user=" + user + " dbname=" + dbname + " host=" + host + " port=" + port + " sslmode=disable"
+		if password != "" {
+			databaseURL = "user=" + user + " password=" + password + " dbname=" + dbname + " host=" + host + " port=" + port + " sslmode=disable"
+		}
 	}
 
-	log.Printf("Connecting to database: %s@%s:%s/%s", user, host, port, dbname)
+	log.Printf("Connecting to database: %s", databaseURL)
 
-	db, err := sql.Open("postgres", connStr)
+	db, err := sql.Open("postgres", databaseURL)
 	if err != nil {
 		return nil, err
 	}

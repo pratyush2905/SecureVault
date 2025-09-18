@@ -17,15 +17,20 @@ func InitDB() error {
 	// Load environment variables
 	godotenv.Load()
 
-	connStr := fmt.Sprintf("user=%s password=%s host=%s port=%s dbname=%s sslmode=disable",
-		os.Getenv("DB_USER"),
-		os.Getenv("DB_PASSWORD"),
-		os.Getenv("DB_HOST"),
-		os.Getenv("DB_PORT"),
-		os.Getenv("DB_NAME"),
-	)
+	// Use DATABASE_URL if available, otherwise fall back to individual components
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		// Fall back to individual components
+		databaseURL = fmt.Sprintf("user=%s password=%s host=%s port=%s dbname=%s sslmode=disable",
+			getEnv("DB_USER", "postgres"),
+			getEnv("DB_PASSWORD", "password"),
+			getEnv("DB_HOST", "localhost"),
+			getEnv("DB_PORT", "5432"),
+			getEnv("DB_NAME", "file_service"),
+		)
+	}
 
-	config, err := pgxpool.ParseConfig(connStr)
+	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return fmt.Errorf("unable to parse connection string: %w", err)
 	}
@@ -62,4 +67,12 @@ func CloseDB() {
 		DB.Close()
 		log.Println("✅ Database connection closed")
 	}
+}
+
+func getEnv(key, defaultValue string) string {
+	value := os.Getenv(key)
+	if value == "" {
+		return defaultValue
+	}
+	return value
 }

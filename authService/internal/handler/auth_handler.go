@@ -37,6 +37,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 
     user := &models.User{
         Email: req.Email,
+        Name:  req.Name,
         Role:  "user",
     }
 
