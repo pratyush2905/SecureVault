@@ -15,7 +15,7 @@ func NewDB() (*sql.DB, error) {
 	}
 
 	// Use DATABASE_URL if available, otherwise fall back to individual components
-	databaseURL := os.Getenv("DATABASE_URL")
+	databaseURL := "postgres://postgres:password@postgres:5432/file_service?sslmode=disable"
 	if databaseURL == "" {
 		// Fall back to individual components
 		host := getEnv("DB_HOST", "localhost")

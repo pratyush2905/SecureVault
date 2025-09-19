@@ -23,7 +23,7 @@ func NewAuthClient(authServiceURL string) *AuthClient {
 // ValidateToken calls the auth service to validate the JWT token
 func (ac *AuthClient) ValidateToken(token string) (*models.User, error) {
 	client := &http.Client{}
-	req, err := http.NewRequest("GET", ac.AuthServiceURL+"/api/auth/validate", nil)
+	req, err := http.NewRequest("GET", "http://auth-service:8081"+"/api/auth/validate", nil)
 	if err != nil {
 		return nil, err
 	}

@@ -2,9 +2,10 @@
 package middleware
 
 import (
-	"userService/internal/utils"
+	"log"
 	"net/http"
 	"strings"
+	"userService/internal/utils"
 
 	"github.com/gin-gonic/gin"
 )
@@ -37,6 +38,7 @@ func AuthMiddleware(authClient *utils.AuthClient) gin.HandlerFunc {
 		c.Set("userID", user.ID.String())
 		c.Set("userEmail", user.Email)
 		c.Set("userRole", user.Role)
+		log.Printf("User ID %s", user.ID.String())
 
 		c.Next()
 	}
