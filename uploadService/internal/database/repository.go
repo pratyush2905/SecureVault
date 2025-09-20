@@ -23,8 +23,9 @@ type FileRepository interface {
 	// removedContent is true when reference_count reached zero and the file_contents row was deleted.
 	DeleteUserFile(ctx context.Context, id uuid.UUID, userID uuid.UUID) (contentHash string, removedContent bool, err error)
 	GetStorageStats(ctx context.Context, userID uuid.UUID) (*models.StatsResponse, error)
-    IncrementDownloadCount(ctx context.Context, id uuid.UUID) error
-    UpdateSharing(ctx context.Context, id uuid.UUID, userID uuid.UUID, isPublic bool) error
+	IncrementDownloadCount(ctx context.Context, id uuid.UUID) error
+	UpdateSharing(ctx context.Context, id uuid.UUID, userID uuid.UUID, isPublic bool) error
+	GetPublicFile(ctx context.Context, fileID uuid.UUID) (*models.UserFile, error)
 }
 
 type PGFileRepository struct {
@@ -100,7 +101,7 @@ func (r *PGFileRepository) GetUserStorageUsage(ctx context.Context, userID uuid.
 }
 
 func (r *PGFileRepository) GetUserFileByID(ctx context.Context, id uuid.UUID) (*models.UserFile, error) {
-    query := `SELECT uf.id, uf.user_id, uf.file_content_id, uf.original_name, 
+	query := `SELECT uf.id, uf.user_id, uf.file_content_id, uf.original_name, 
                      uf.mime_type, uf.uploaded_at, uf.is_public, uf.download_count,
 	                 fc.sha256_hash, fc.size
 	          FROM user_files uf
@@ -132,7 +133,7 @@ func (r *PGFileRepository) GetUserFileByID(ctx context.Context, id uuid.UUID) (*
 }
 
 func (r *PGFileRepository) GetUserFiles(ctx context.Context, userID uuid.UUID) ([]*models.UserFile, error) {
-    query := `SELECT uf.id, uf.user_id, uf.file_content_id, uf.original_name, 
+	query := `SELECT uf.id, uf.user_id, uf.file_content_id, uf.original_name, 
                      uf.mime_type, uf.uploaded_at, uf.is_public, uf.download_count,
 	                 fc.sha256_hash, fc.size
 	          FROM user_files uf
@@ -158,8 +159,8 @@ func (r *PGFileRepository) GetUserFiles(ctx context.Context, userID uuid.UUID) (
 			&userFile.OriginalName,
 			&userFile.MimeType,
 			&userFile.UploadedAt,
-            &userFile.IsPublic,
-            &userFile.DownloadCount,
+			&userFile.IsPublic,
+			&userFile.DownloadCount,
 			&content.SHA256Hash,
 			&content.Size,
 		)
@@ -267,19 +268,55 @@ func (r *PGFileRepository) GetStorageStats(ctx context.Context, userID uuid.UUID
 }
 
 func (r *PGFileRepository) IncrementDownloadCount(ctx context.Context, id uuid.UUID) error {
-    query := `UPDATE user_files SET download_count = download_count + 1 WHERE id = $1`
-    _, err := r.db.Exec(ctx, query, id)
-    return err
+	query := `UPDATE user_files SET download_count = download_count + 1 WHERE id = $1`
+	_, err := r.db.Exec(ctx, query, id)
+	return err
 }
 
-func (r *PGFileRepository) UpdateSharing(ctx context.Context, id uuid.UUID, userID uuid.UUID, isPublic bool) error {
-    query := `UPDATE user_files SET is_public = $1 WHERE id = $2 AND user_id = $3`
-    res, err := r.db.Exec(ctx, query, isPublic, id, userID)
+func (r *PGFileRepository) UpdateSharing(ctx context.Context, fileID, userID uuid.UUID, isPublic bool) error {
+    result, err := r.db.Exec(ctx, `
+        UPDATE user_files 
+        SET is_public = $1 
+        WHERE id = $2 AND user_id = $3
+    `, isPublic, fileID, userID)
+    
     if err != nil {
         return err
     }
-    if res.RowsAffected() == 0 {
-        return fmt.Errorf("file not found or access denied")
+    
+	rowsAffected := result.RowsAffected()
+	
+	if rowsAffected == 0 {
+		return fmt.Errorf("file not found or user not authorized")
+	}
+	
+	return nil
+}
+
+// GetPublicFile fetches a file if it is marked public
+func (r *PGFileRepository) GetPublicFile(ctx context.Context, fileID uuid.UUID) (*models.UserFile, error) {
+    var userFile models.UserFile
+    var content models.FileContent
+    
+    query := `
+        SELECT uf.id, uf.user_id, uf.file_content_id, uf.original_name, 
+               uf.mime_type, uf.uploaded_at, uf.is_public, uf.download_count,
+               fc.id, fc.sha256_hash, fc.size, fc.created_at, fc.reference_count
+        FROM user_files uf
+        JOIN file_contents fc ON uf.file_content_id = fc.id
+        WHERE uf.id = $1 AND uf.is_public = true
+    `
+    
+	err := r.db.QueryRow(ctx, query, fileID).Scan(
+		&userFile.ID, &userFile.UserID, &userFile.FileContentID, &userFile.OriginalName,
+		&userFile.MimeType, &userFile.UploadedAt, &userFile.IsPublic, &userFile.DownloadCount,
+		&content.ID, &content.SHA256Hash, &content.Size, &content.CreatedAt, &content.ReferenceCount,
+	)
+    
+    if err != nil {
+        return nil, err
     }
-    return nil
+    
+    userFile.Content = &content
+    return &userFile, nil
 }

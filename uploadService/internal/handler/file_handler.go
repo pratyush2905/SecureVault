@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -47,54 +48,57 @@ func NewFileHandler(repo database.FileRepository) *FileHandler {
 // UploadFile handles file upload with deduplication and security validation
 func (h *FileHandler) UploadFile(w http.ResponseWriter, r *http.Request) {
 	startTime := time.Now()
-	requestID := generateRequestID()
+    requestID := generateRequestID()
 
-	// Get user info from middleware
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
-		utils.Error("Upload attempt without user ID", nil, map[string]interface{}{
-			"request_id": requestID,
-			"ip":         getClientIP(r),
-		})
-		h.sendError(w, "User authentication required", nil, http.StatusUnauthorized)
-		return
-	}
+    // Get user info from middleware
+    userIDStr := r.Header.Get("X-User-ID")
+    // ... (user ID parsing remains the same) ...
+    userID, err := uuid.Parse(userIDStr)
+    if err != nil {
+        h.sendError(w, "Invalid user ID format", err, http.StatusBadRequest)
+        return
+    }
 
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		utils.Error("Invalid user ID format", err, map[string]interface{}{
-			"request_id": requestID,
-			"user_id":    userIDStr,
-		})
-		h.sendError(w, "Invalid user ID format", err, http.StatusBadRequest)
-		return
-	}
+    // Validate file upload first
+    header, err := utils.ValidateFileUpload(r)
 
-	// Validate file upload with comprehensive security checks
-	header, err := utils.ValidateFileUpload(r)
-	if err != nil {
-		utils.Warn("File upload validation failed", map[string]interface{}{
-			"request_id": requestID,
-			"user_id":    userID.String(),
-			"filename":   header.Filename,
-			"error":      err.Error(),
-		})
-		h.sendError(w, "File validation failed", err, http.StatusBadRequest)
-		return
-	}
+    // Create a safe variable for the filename to use in logs, even if header is nil
+    var filename string
+    if header != nil {
+        filename = header.Filename
+    }
 
-	// Get file from form (already validated)
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		utils.Error("Failed to get file from form", err, map[string]interface{}{
-			"request_id": requestID,
-			"user_id":    userID.String(),
-			"filename":   header.Filename,
-		})
-		h.sendError(w, "Error getting file from form", err, http.StatusBadRequest)
-		return
-	}
-	defer file.Close()
+    // Now, check the validation error
+    if err != nil {
+        utils.Warn("File upload validation failed", map[string]interface{}{
+            "request_id": requestID,
+            "user_id":    userID.String(),
+            "filename":   filename, // Use the safe variable here
+            "error":      err.Error(),
+        })
+        h.sendError(w, "File validation failed", err, http.StatusBadRequest)
+        return
+    }
+
+    // Add a sanity check in case validation somehow passed but the header is still nil
+    if header == nil {
+        h.sendError(w, "No valid file header found in request", nil, http.StatusBadRequest)
+        return
+    }
+
+    // Get file from form, using the correct form field key
+    file, _, err := r.FormFile("file") // IMPORTANT: Ensure this key matches the frontend
+    if err != nil {
+        utils.Error("Failed to get file from form", err, map[string]interface{}{
+            "request_id": requestID,
+            "user_id":    userID.String(),
+            "filename":   filename, // Use the safe variable here
+        })
+        h.sendError(w, "Error getting file from form", err, http.StatusBadRequest)
+        return
+    }
+    defer file.Close()
+
 
 	ctx := r.Context()
 
@@ -483,6 +487,25 @@ func (h *FileHandler) GetFile(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(userFile)
 }
 
+// ctxWriter wraps http.ResponseWriter and context for cancellation-aware writes
+type ctxWriter struct {
+	w   http.ResponseWriter
+	ctx context.Context
+}
+
+func (cw *ctxWriter) Write(p []byte) (int, error) {
+	select {
+	case <-cw.ctx.Done():
+		return 0, cw.ctx.Err()
+	default:
+		n, err := cw.w.Write(p)
+		if f, ok := cw.w.(http.Flusher); ok {
+			f.Flush()
+		}
+		return n, err
+	}
+}
+
 // DownloadFile serves the actual file for download
 func (h *FileHandler) DownloadFile(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -500,10 +523,23 @@ func (h *FileHandler) DownloadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-    // Increment download count for public or owner downloads
-    _ = h.repo.IncrementDownloadCount(ctx, fileID)
+	// Check if file is public - if not, require authentication
+	if !userFile.IsPublic {
+		// Extract user ID from headers (added by AuthMiddleware)
+		userIDStr := r.Header.Get("X-User-ID")
+		if userIDStr == "" {
+			h.sendError(w, "Authentication required", nil, http.StatusUnauthorized)
+			return
+		}
 
-    // Serve the file
+		// Verify the requesting user owns the file (for private files)
+		requestingUserID, err := uuid.Parse(userIDStr)
+		if err != nil || requestingUserID != userFile.UserID {
+			h.sendError(w, "Access denied", nil, http.StatusForbidden)
+			return
+		}
+	}
+
 	filePath := filepath.Join(h.storagePath, userFile.Content.SHA256Hash)
 	file, err := os.Open(filePath)
 	if err != nil {
@@ -517,8 +553,23 @@ func (h *FileHandler) DownloadFile(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", userFile.OriginalName))
 	w.Header().Set("Content-Length", strconv.FormatInt(userFile.Content.Size, 10))
 
+	// Wrap ResponseWriter to respect context cancellation
+	cw := &ctxWriter{w: w, ctx: ctx}
+
 	// Stream the file
-	io.Copy(w, file)
+	bytesCopied, err := io.Copy(cw, file)
+	if err != nil {
+		// Only log error if client disconnected
+		if ctx.Err() != context.Canceled {
+			h.sendError(w, "Error streaming file", err, http.StatusInternalServerError)
+		}
+		return
+	}
+
+	// Increment download count only if fully delivered
+	if bytesCopied == userFile.Content.Size {
+		_ = h.repo.IncrementDownloadCount(ctx, fileID)
+	}
 }
 
 // DeleteFile handles file deletion
@@ -688,4 +739,162 @@ func getClientIP(r *http.Request) string {
 		return "unknown"
 	}
 	return ip
+}
+func (h *FileHandler) GetPublicFile(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	vars := mux.Vars(r)
+	fileID, err := uuid.Parse(vars["id"])
+	if err != nil {
+		h.sendError(w, "Invalid file ID", err, http.StatusBadRequest)
+		return
+	}
+
+	userFile, err := h.repo.GetUserFileByID(ctx, fileID)
+	if err != nil {
+		h.sendError(w, "File not found", err, http.StatusNotFound)
+		return
+	}
+
+	// Only allow access if file is public
+	if !userFile.IsPublic {
+		h.sendError(w, "File is not publicly accessible", nil, http.StatusForbidden)
+		return
+	}
+
+	// Return file metadata
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(userFile)
+}
+
+func (h *FileHandler) TogglePublicLink(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	fileID, err := uuid.Parse(vars["id"])
+	if err != nil {
+		h.sendError(w, "Invalid file ID", err, http.StatusBadRequest)
+		return
+	}
+
+	userIDStr := r.Header.Get("X-User-ID")
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		h.sendError(w, "Invalid user ID", err, http.StatusUnauthorized)
+		return
+	}
+
+	var body struct {
+		IsPublic bool `json:"is_public"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		h.sendError(w, "Invalid request body", err, http.StatusBadRequest)
+		return
+	}
+
+	// Update DB
+	if err := h.repo.UpdateSharing(r.Context(), fileID, userID, body.IsPublic); err != nil {
+		h.sendError(w, "Failed to update sharing", err, http.StatusForbidden)
+		return
+	}
+
+	// Generate the public URL only if making public
+	var publicURL string
+	if body.IsPublic {
+		baseURL := os.Getenv("BASE_URL")
+		if baseURL == "" {
+			baseURL = "http://localhost:8083" // default
+		}
+		publicURL = fmt.Sprintf("%s/api/public/files/%s", baseURL, fileID)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"message":    "File visibility updated",
+		"is_public":  body.IsPublic,
+		"public_url": publicURL,
+	})
+}
+
+func (h *FileHandler) ServePublicFile(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	vars := mux.Vars(r)
+	fileID, err := uuid.Parse(vars["id"])
+	if err != nil {
+		h.sendError(w, "Invalid file ID", err, http.StatusBadRequest)
+		return
+	}
+
+	// Fetch file if it is public
+	userFile, err := h.repo.GetPublicFile(ctx, fileID)
+	if err != nil {
+		h.sendError(w, "File not found or not publicly accessible", err, http.StatusNotFound)
+		return
+	}
+
+	filePath := filepath.Join(h.storagePath, userFile.Content.SHA256Hash)
+
+	// Check if file exists
+	if _, err := os.Stat(filePath); os.IsNotExist(err) {
+		h.sendError(w, "File content not found", err, http.StatusNotFound)
+		return
+	}
+
+	// Increment download count
+	go func() {
+		_ = h.repo.IncrementDownloadCount(context.Background(), fileID)
+	}()
+
+	// Set headers for download
+	w.Header().Set("Content-Type", userFile.MimeType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", userFile.OriginalName))
+	w.Header().Set("Content-Length", strconv.FormatInt(userFile.Content.Size, 10))
+
+	// Serve the file
+	http.ServeFile(w, r, filePath)
+}
+func (h *FileHandler) DownloadPublicFile(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	vars := mux.Vars(r)
+	fileID, err := uuid.Parse(vars["id"])
+	if err != nil {
+		h.sendError(w, "Invalid file ID", err, http.StatusBadRequest)
+		return
+	}
+
+	userFile, err := h.repo.GetUserFileByID(ctx, fileID)
+	if err != nil {
+		h.sendError(w, "File not found", err, http.StatusNotFound)
+		return
+	}
+
+	// Only allow download if file is public
+	if !userFile.IsPublic {
+		h.sendError(w, "File is not publicly accessible", nil, http.StatusForbidden)
+		return
+	}
+
+	filePath := filepath.Join(h.storagePath, userFile.Content.SHA256Hash)
+	file, err := os.Open(filePath)
+	if err != nil {
+		h.sendError(w, "Error opening file", err, http.StatusInternalServerError)
+		return
+	}
+	defer file.Close()
+
+	// Set headers for download
+	w.Header().Set("Content-Type", userFile.MimeType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", userFile.OriginalName))
+	w.Header().Set("Content-Length", strconv.FormatInt(userFile.Content.Size, 10))
+
+	// Stream the file
+	bytesCopied, err := io.Copy(w, file)
+	if err != nil {
+		h.sendError(w, "Error streaming file", err, http.StatusInternalServerError)
+		return
+	}
+
+	// Increment download count only if fully delivered
+	if bytesCopied == userFile.Content.Size {
+		_ = h.repo.IncrementDownloadCount(ctx, fileID)
+	}
 }

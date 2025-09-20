@@ -7,8 +7,10 @@ import (
     "authService/internal/middleware"
     "log"
     "os"
+    "time"
 
     "github.com/gin-gonic/gin"
+    "github.com/gin-contrib/cors"
     "github.com/joho/godotenv"
 )
 
@@ -27,6 +29,14 @@ func main() {
     authHandler := handler.NewAuthHandler(authRepo)
 
     r := gin.Default()
+    r.Use(cors.New(cors.Config{
+        AllowOrigins:     []string{"http://localhost:5173"},
+        AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+        AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
+        ExposeHeaders:    []string{"Content-Length"},
+        AllowCredentials: true,
+        MaxAge:           12 * time.Hour,
+    }))
 
     // Auth routes
     r.POST("/api/auth/register", authHandler.Register)

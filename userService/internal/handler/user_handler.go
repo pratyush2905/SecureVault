@@ -4,6 +4,7 @@ import (
 	"userService/internal/database"
 	"userService/internal/models"
 	"userService/internal/utils"
+	"userService/internal/clients"
 	"net/http"
 	"strconv"
 
@@ -15,13 +16,15 @@ import (
 type UserHandler struct {
 	repo    *database.UserRepository
 	quotaMgr *utils.QuotaManager
+	uploadClient *clients.UploadServiceClient
 }
 
 func NewUserHandler(repo *database.UserRepository) *UserHandler {
-	return &UserHandler{
-		repo:     repo,
-		quotaMgr: utils.NewQuotaManager(),
-	}
+    return &UserHandler{
+        repo:         repo,
+        quotaMgr:     utils.NewQuotaManager(),
+        uploadClient: clients.NewUploadServiceClient(),
+    }
 }
 
 func (h *UserHandler) GetProfile(c *gin.Context) {
@@ -41,31 +44,52 @@ func (h *UserHandler) GetProfile(c *gin.Context) {
 }
 
 func (h *UserHandler) GetQuota(c *gin.Context) {
+    // 1. Get user ID from the JWT token
     userIDStr := c.MustGet("userID").(string)
-    log.Printf("DEBUG: Raw userID from token: %s", userIDStr)
-    
     userID, err := uuid.Parse(userIDStr)
     if err != nil {
-        log.Printf("DEBUG: Error parsing UUID: %v", err)
-        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID in token"})
         return
     }
-    
-    log.Printf("DEBUG: Parsed userID: %s", userID.String())
-    
-    quota, err := h.repo.GetUserQuota(userID)
+
+    // 2. Fetch the REAL-TIME used storage from the uploadService
+    usedStorage, err := h.uploadClient.GetUserStorage(c.Request.Context(), userID.String())
     if err != nil {
-        log.Printf("DEBUG: Database error for user %s: %v", userID.String(), err)
-        c.JSON(http.StatusNotFound, gin.H{"error": "Quota not found"})
+        log.Printf("ERROR: Failed to fetch storage from uploadService for user %s: %v", userID, err)
+        c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Could not retrieve storage statistics"})
         return
     }
-    
-    log.Printf("DEBUG: Found quota: %+v", quota)
-    
-    response := h.quotaMgr.GetQuotaResponse(quota)
-    response.UsedHumanReadable = h.quotaMgr.FormatBytes(quota.UsedStorageBytes)
-    response.MaxHumanReadable = h.quotaMgr.FormatBytes(quota.MaxStorageBytes)
-    response.AvailableHumanReadable = h.quotaMgr.FormatBytes(response.AvailableBytes)
+
+    // 3. Get the user's plan limits (max storage) from the local database
+    // We still call GetUserQuota, but now we only care about the `MaxStorageBytes` value from it.
+    quotaPlan, err := h.repo.GetUserQuota(userID)
+    if err != nil {
+        c.JSON(http.StatusNotFound, gin.H{"error": "Quota plan not found for user"})
+        return
+    }
+    maxStorage := quotaPlan.MaxStorageBytes
+
+    // 4. Calculate the final response with the fresh data
+    availableBytes := maxStorage - usedStorage
+    if availableBytes < 0 {
+        availableBytes = 0
+    }
+
+    var usagePercentage float64
+    if maxStorage > 0 {
+        usagePercentage = (float64(usedStorage) / float64(maxStorage)) * 100
+    }
+
+    // 5. Build and send the final, accurate response
+    response := models.QuotaResponse{
+        UsedStorageBytes:       usedStorage,
+        MaxStorageBytes:        maxStorage,
+        AvailableBytes:         availableBytes,
+        UsagePercentage:        usagePercentage,
+        UsedHumanReadable:      h.quotaMgr.FormatBytes(usedStorage),
+        MaxHumanReadable:       h.quotaMgr.FormatBytes(maxStorage),
+        AvailableHumanReadable: h.quotaMgr.FormatBytes(availableBytes),
+    }
 
     c.JSON(http.StatusOK, response)
 }

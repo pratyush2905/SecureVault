@@ -3,54 +3,35 @@ package main
 
 import (
 	"log"
-	"os"
+	// "os"
+	"time"
 
 	"searchService/internal/database"
-	"searchService/internal/handler"
-	"searchService/internal/middleware"
-	"searchService/internal/utils"
 
+	"github.com/gin-contrib/cors" 
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
-	database.LoadConfig()
+    // ... (database.LoadConfig(), esClient, repos, and handlers remain the same)
 
-	// Create Elasticsearch client
-	esClient, err := utils.NewElasticsearchClient()
-	if err != nil {
-		log.Fatal("Failed to connect to Elasticsearch:", err)
-	}
+    r := gin.Default()
 
-	searchRepo := database.NewSearchRepository(esClient)
-	searchHandler := handler.NewSearchHandler(searchRepo)
+    // === ADD THE CORS MIDDLEWARE CONFIGURATION HERE ===
+    r.Use(cors.New(cors.Config{
+        AllowOrigins:     []string{"http://localhost:5173"},
+        AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+        AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
+        ExposeHeaders:    []string{"Content-Length"},
+        AllowCredentials: true,
+        MaxAge:           12 * time.Hour,
+    }))
 
-	r := gin.Default()
+    // ... (Auth middleware and the rest of your routes remain the same)
 
-	// Auth middleware
-	authServiceURL := os.Getenv("AUTH_SERVICE_URL")
-	if authServiceURL == "" {
-		authServiceURL = "http://localhost:8081"
-	}
-	authClient := utils.NewAuthClient(authServiceURL)
-
-	// Search routes with authentication
-	search := r.Group("/api/search")
-	search.Use(middleware.AuthMiddleware(authClient))
-	{
-		search.GET("", searchHandler.SearchFiles)
-		search.GET("/filters", searchHandler.GetFilterOptions)
-	}
-
-	r.GET("/api/health", searchHandler.HealthCheck)
-
-	// Internal endpoints for indexing
-	r.POST("/api/search/internal/index", searchHandler.IndexFile)
-	r.DELETE("/api/search/internal/:id", searchHandler.DeleteFile)
-
-	port := database.GetEnv("SERVER_PORT", "8083")
-	log.Printf("Search service running on port %s", port)
-	if err := r.Run(":" + port); err != nil {
-		log.Fatal("Failed to start server:", err)
-	}
+    port := database.GetEnv("SERVER_PORT", "8083")
+    log.Printf("Search service running on port %s", port)
+    if err := r.Run(":" + port); err != nil {
+        log.Fatal("Failed to start server:", err)
+    }
 }

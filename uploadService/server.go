@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -10,9 +12,6 @@ import (
 	"uploadService/internal/handler"
 	"uploadService/internal/middleware"
 	"uploadService/internal/utils"
-
-	"encoding/json"
-	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
@@ -31,84 +30,92 @@ func main() {
 	// Create repository and handler
 	db := database.GetDB()
 	repo := database.NewPGFileRepository(db)
-	fileHandler := handler.NewFileHandler(repo)
+    fileHandler := handler.NewFileHandler(repo)
+    internalHandler := handler.NewInternalHandler(repo) // Create the new handler
 
-	// Create router
-	router := mux.NewRouter()
+    router := mux.NewRouter()
 
-	// Apply middleware
-	router.Use(middleware.LoggingMiddleware)
-	router.Use(middleware.RateLimitMiddleware(middleware.UploadRateLimit))
-	router.Use(middleware.AuthMiddleware)
+    // --- INTERNAL SERVICE-TO-SERVICE ROUTE ---
+    internalRouter := router.PathPrefix("/internal").Subrouter()
+    internalRouter.HandleFunc("/users/{userID}/storage", internalHandler.GetUserStorageUsage).Methods("GET")
 
-	// Define API routes
+	// --- PUBLIC ENDPOINTS (NO AUTH MIDDLEWARE) ---
+	// These routes will NOT have the AuthMiddleware but will have CORS and Logging.
+	public := router.PathPrefix("/public").Subrouter()
+	public.Use(middleware.CORSMiddleware, middleware.LoggingMiddleware)
+	public.HandleFunc("/files/{id}", fileHandler.GetPublicFile).Methods("GET", "OPTIONS")
+	public.HandleFunc("/files/{id}/download", fileHandler.DownloadPublicFile).Methods("GET", "OPTIONS")
+
+	// --- PROTECTED API ENDPOINTS (REQUIRE AUTH) ---
 	api := router.PathPrefix("/api").Subrouter()
 
-	// Initialize health checker
-	utils.InitHealthChecker("upload-service", "1.0.0", db,
-		os.Getenv("SEARCH_SERVICE_URL"), os.Getenv("AUTH_SERVICE_URL"))
+	// Apply middleware to all protected routes in the correct order.
+	// CORS must come first to handle preflight OPTIONS requests.
+	api.Use(middleware.CORSMiddleware)
+	api.Use(middleware.LoggingMiddleware)
+	api.Use(middleware.RateLimitMiddleware(middleware.UploadRateLimit))
+	api.Use(middleware.AuthMiddleware)
 
 	// Health check
-	api.HandleFunc("/health", utils.HealthHandler).Methods("GET")
+	api.HandleFunc("/health", utils.HealthHandler).Methods("GET", "OPTIONS")
 
-	// File operations
-	api.HandleFunc("/files", fileHandler.UploadFile).Methods("POST")
-	api.HandleFunc("/files/multiple", fileHandler.UploadMultipleFiles).Methods("POST")
-	api.HandleFunc("/files", fileHandler.ListFiles).Methods("GET")
-	api.HandleFunc("/files/{id}", fileHandler.GetFile).Methods("GET")
-	api.HandleFunc("/files/{id}/download", fileHandler.DownloadFile).Methods("GET")
-	api.HandleFunc("/files/{id}", fileHandler.DeleteFile).Methods("DELETE")
-	// Share toggle (owner only): body: {"is_public": true|false}
+	// File operations (protected)
+	// "OPTIONS" is added to the Methods() list for all endpoints that will be called from the browser.
+	api.HandleFunc("/files", fileHandler.ListFiles).Methods("GET", "OPTIONS")
+	api.HandleFunc("/files", fileHandler.UploadFile).Methods("POST", "OPTIONS")
+	api.HandleFunc("/files/multiple", fileHandler.UploadMultipleFiles).Methods("POST", "OPTIONS")
+	api.HandleFunc("/files/{id}", fileHandler.GetFile).Methods("GET", "OPTIONS")
+	api.HandleFunc("/files/{id}/download", fileHandler.DownloadFile).Methods("GET", "OPTIONS")
+	api.HandleFunc("/files/{id}", fileHandler.DeleteFile).Methods("DELETE", "OPTIONS")
+	api.HandleFunc("/stats", fileHandler.GetStats).Methods("GET", "OPTIONS")
+	
+	// Share toggle (owner only)
+    // NOTE: For better organization, this inline function could be moved into your `handler` package.
 	api.HandleFunc("/files/{id}/share", func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		id, err := uuid.Parse(vars["id"])
 		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(`{"error":"invalid file id"}`))
+			http.Error(w, `{"error":"invalid file id"}`, http.StatusBadRequest)
 			return
 		}
 		userIDStr := r.Header.Get("X-User-ID")
 		if userIDStr == "" {
-			w.WriteHeader(http.StatusUnauthorized)
-			w.Write([]byte(`{"error":"unauthorized"}`))
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
 		userID, err := uuid.Parse(userIDStr)
 		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(`{"error":"invalid user id"}`))
+			http.Error(w, `{"error":"invalid user id"}`, http.StatusBadRequest)
 			return
 		}
 		var body struct {
 			IsPublic bool `json:"is_public"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(`{"error":"invalid body"}`))
+			http.Error(w, `{"error":"invalid body"}`, http.StatusBadRequest)
 			return
 		}
 		if err := repo.UpdateSharing(r.Context(), id, userID, body.IsPublic); err != nil {
-			w.WriteHeader(http.StatusForbidden)
-			w.Write([]byte(fmt.Sprintf(`{"error":"%s"}`, err.Error())))
+			http.Error(w, fmt.Sprintf(`{"error":"%s"}`, err.Error()), http.StatusForbidden)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(`{"message":"updated"}`))
-	}).Methods("PATCH")
-	api.HandleFunc("/stats", fileHandler.GetStats).Methods("GET")
+	}).Methods("PATCH", "OPTIONS")
+
 
 	// Start server
 	port := os.Getenv("PORT")
 	if port == "" {
-		port = "8080"
+		port = "8080" // The frontend seems to be calling 8080, changed from 8083 for consistency
 	}
 
 	server := &http.Server{
 		Addr:         ":" + port,
 		Handler:      router,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
+		ReadTimeout:  30 * time.Second,
+		WriteTimeout: 30 * time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
 

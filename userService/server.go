@@ -8,8 +8,10 @@ import (
 	"userService/internal/utils"
 	"log"
 	"os"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-contrib/cors"
 	"github.com/joho/godotenv"
 )
 
@@ -36,6 +38,14 @@ func main() {
 	userHandler := handler.NewUserHandler(userRepo)
 
 	r := gin.Default()
+	r.Use(cors.New(cors.Config{
+        AllowOrigins:     []string{"http://localhost:5173"}, // frontend origin
+        AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+        AllowHeaders:     []string{"Origin", "Authorization", "Content-Type"},
+        ExposeHeaders:    []string{"Content-Length"},
+        AllowCredentials: true,
+        MaxAge:           12 * time.Hour,
+    }))
 
 	r.POST("/api/users/internal/profile", userHandler.CreateUserProfileInternal)
 	
