@@ -41,7 +41,7 @@ func NewSearchClient(baseURL string) *SearchClient {
 }
 
 func (c *SearchClient) IndexFile(file FileDocument) error {
-	url := fmt.Sprintf("%s/api/search/internal/index", c.baseURL)
+	url := fmt.Sprintf("%s/internal/search/index", c.baseURL)
 
 	data, err := json.Marshal(file)
 	if err != nil {

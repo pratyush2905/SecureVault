@@ -93,9 +93,15 @@ func (r *SearchRepository) buildSearchQuery(req models.SearchRequest, userID uui
 	if req.Query != "" {
 		mustClauses = append(mustClauses, map[string]interface{}{
 			"multi_match": map[string]interface{}{
-				"query":  req.Query,
-				"fields": []string{"filename", "original_name", "tags", "content"},
-				"type":   "best_fields",
+				"query": req.Query,
+				"fields": []string{
+					"original_name^3",
+					"filename^3",      
+					"tags^2",          
+					"content",         
+				},
+				"type":      "best_fields",
+				"fuzziness": "AUTO",
 			},
 		})
 	}
@@ -211,7 +217,7 @@ func (r *SearchRepository) parseSearchResponse(res *esapi.Response, page, pageSi
 func (r *SearchRepository) GetFilterOptions(userID uuid.UUID) (*models.FilterOptions, error) {
 	// Build aggregation query
 	query := map[string]interface{}{
-		"size": 0, // We only want aggregations, not documents
+		"size": 0,
 		"query": map[string]interface{}{
 			"bool": map[string]interface{}{
 				"should": []map[string]interface{}{
@@ -332,69 +338,57 @@ func (r *SearchRepository) DeleteFile(fileID uuid.UUID) error {
 
 func (r *SearchRepository) createIndexMapping() error {
 	mapping := `{
-        "mappings": {
-            "properties": {
-                "id": {
-                    "type": "keyword"
-                },
-                "user_id": {
-                    "type": "keyword"
-                },
-                "filename": {
-                    "type": "text",
-                    "analyzer": "standard",
-                    "fields": {
-                        "keyword": {
-                            "type": "keyword"
-                        }
-                    }
-                },
-                "original_name": {
-                    "type": "text",
-                    "analyzer": "standard",
-                    "fields": {
-                        "keyword": {
-                            "type": "keyword"
-                        }
-                    }
-                },
-                "mime_type": {
-                    "type": "keyword"
-                },
-                "size": {
-                    "type": "long"
-                },
-                "uploaded_at": {
-                    "type": "date"
-                },
-                "is_public": {
-                    "type": "boolean"
-                },
-                "uploader_name": {
-                    "type": "keyword"
-                },
-                "tags": {
-                    "type": "keyword"
-                },
-                "content": {
-                    "type": "text",
-                    "analyzer": "standard"
-                }
-            }
-        },
-        "settings": {
-            "number_of_shards": 1,
-            "number_of_replicas": 0,
-            "analysis": {
-                "analyzer": {
-                    "standard": {
-                        "type": "standard",
-                        "stopwords": "_english_"
-                    }
-                }
-            }
-        }
-    }`
+		"settings": {
+			"number_of_shards": 1,
+			"number_of_replicas": 0,
+			"analysis": {
+				"analyzer": {
+					"autocomplete_analyzer": {
+						"tokenizer": "autocomplete_tokenizer",
+						"filter":    ["lowercase"]
+					}
+				},
+				"tokenizer": {
+					"autocomplete_tokenizer": {
+						"type":        "edge_ngram",
+						"min_gram":    1,
+						"max_gram":    20,
+						"token_chars": ["letter", "digit"]
+					}
+				}
+			}
+		},
+		"mappings": {
+			"properties": {
+				"id": { "type": "keyword" },
+				"user_id": { "type": "keyword" },
+				"filename": {
+					"type": "text",
+					"analyzer": "autocomplete_analyzer",
+					"search_analyzer": "standard",
+					"fields": { "keyword": { "type": "keyword" } }
+				},
+				"original_name": {
+					"type": "text",
+					"analyzer": "autocomplete_analyzer",
+					"search_analyzer": "standard",
+					"fields": { "keyword": { "type": "keyword" } }
+				},
+				"mime_type": { "type": "keyword" },
+				"size": { "type": "long" },
+				"uploaded_at": { "type": "date" },
+				"is_public": { "type": "boolean" },
+				"uploader_name": { "type": "keyword" },
+				"tags": { "type": "keyword" },
+				"content": {
+					"type": "text",
+					"analyzer": "autocomplete_analyzer",
+
+					"search_analyzer": "standard"
+				}
+			}
+		}
+	}`
 
 	req := esapi.IndicesCreateRequest{
 		Index: "files",
@@ -407,7 +401,7 @@ func (r *SearchRepository) createIndexMapping() error {
 	}
 	defer res.Body.Close()
 
-	// Index might already exist, which is fine
+	// An error code 400 likely means the index already exists, which is acceptable.
 	if res.IsError() && res.StatusCode != 400 {
 		return fmt.Errorf("elasticsearch error: %s", res.String())
 	}

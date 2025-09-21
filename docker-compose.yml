@@ -26,6 +26,11 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d file_service"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   auth-service:
     build: ./authService
@@ -36,7 +41,8 @@ services:
       - DATABASE_URL=postgres://postgres:password@postgres:5432/file_service?sslmode=disable
       - USER_SERVICE_URL=http://user-service:8082
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
 
   upload-service:
     build: ./uploadService
@@ -50,11 +56,12 @@ services:
       - AUTH_SERVICE_URL=http://auth-service:8081
       - ENVIRONMENT=production
     depends_on:
-      - postgres
-      - search-service
-      - auth-service
-    volumes:
-      - upload_data:/app/uploads
+      postgres:
+        condition: service_healthy
+      search-service:
+        condition: service_started
+      auth-service:
+        condition: service_started
 
   search-service:
     build: ./searchService
@@ -69,6 +76,7 @@ services:
         condition: service_healthy
       auth-service:
         condition: service_started
+
   user-service:
     build: ./userService
     ports:
@@ -79,8 +87,10 @@ services:
       - AUTH_SERVICE_URL=http://auth-service:8081
       - UPLOAD_SERVICE_URL=http://upload-service:8080
     depends_on:
-      - postgres
-      - auth-service
+      postgres:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
 
   admin-service:
     build: ./adminService
@@ -91,8 +101,10 @@ services:
       - DATABASE_URL=postgres://postgres:password@postgres:5432/file_service?sslmode=disable
       - AUTH_SERVICE_URL=http://auth-service:8081
     depends_on:
-      - postgres
-      - auth-service
+      postgres:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
 
 volumes:
   elastic_data:

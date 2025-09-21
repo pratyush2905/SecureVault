@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
-
+	"log"
+	"mime/multipart"
+	
 	"uploadService/internal/database"
 	"uploadService/internal/models"
 	"uploadService/internal/utils"
@@ -27,85 +29,67 @@ type FileHandler struct {
 }
 
 func NewFileHandler(repo database.FileRepository) *FileHandler {
-	// Create storage directory if it doesn't exist
 	storagePath := os.Getenv("STORAGE_PATH")
 	if storagePath == "" {
 		storagePath = "./uploads"
 	}
-	os.MkdirAll(storagePath, 0755)
 
-	// Initialize search client
-	searchServiceURL := os.Getenv("SEARCH_SERVICE_URL")
-	searchClient := utils.NewSearchClient(searchServiceURL)
+	// Read the search service URL from the environment
+	searchURL := os.Getenv("SEARCH_SERVICE_URL")
 
 	return &FileHandler{
 		repo:         repo,
 		storagePath:  storagePath,
-		searchClient: searchClient,
+		searchClient: utils.NewSearchClient(searchURL),
 	}
 }
 
 // UploadFile handles file upload with deduplication and security validation
 func (h *FileHandler) UploadFile(w http.ResponseWriter, r *http.Request) {
 	startTime := time.Now()
-    requestID := generateRequestID()
+	requestID := uuid.New().String() 
 
-    // Get user info from middleware
-    userIDStr := r.Header.Get("X-User-ID")
-    // ... (user ID parsing remains the same) ...
-    userID, err := uuid.Parse(userIDStr)
-    if err != nil {
-        h.sendError(w, "Invalid user ID format", err, http.StatusBadRequest)
-        return
-    }
+	userIDStr := r.Header.Get("X-User-ID")
+	if userIDStr == "" {
+		http.Error(w, "User authentication required", http.StatusUnauthorized)
+		return
+	}
 
-    // Validate file upload first
-    header, err := utils.ValidateFileUpload(r)
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		http.Error(w, "Invalid user ID format", http.StatusBadRequest)
+		return
+	}
 
-    // Create a safe variable for the filename to use in logs, even if header is nil
-    var filename string
-    if header != nil {
-        filename = header.Filename
-    }
+	// --- FIX: Defensive validation logic to prevent panics ---
+	header, err := utils.ValidateFileUpload(r)
+	var filename string
+	if header != nil {
+		filename = header.Filename
+	}
 
-    // Now, check the validation error
-    if err != nil {
-        utils.Warn("File upload validation failed", map[string]interface{}{
-            "request_id": requestID,
-            "user_id":    userID.String(),
-            "filename":   filename, // Use the safe variable here
-            "error":      err.Error(),
-        })
-        h.sendError(w, "File validation failed", err, http.StatusBadRequest)
-        return
-    }
+	if err != nil {
+		log.Printf("WARN: File upload validation failed for user %s, filename: %s, error: %v", userID, filename, err)
+		http.Error(w, "File validation failed: "+err.Error(), http.StatusBadRequest)
+		return
+	}
 
-    // Add a sanity check in case validation somehow passed but the header is still nil
-    if header == nil {
-        h.sendError(w, "No valid file header found in request", nil, http.StatusBadRequest)
-        return
-    }
+	if header == nil {
+		http.Error(w, "No valid file header found in request", http.StatusBadRequest)
+		return
+	}
 
-    // Get file from form, using the correct form field key
-    file, _, err := r.FormFile("file") // IMPORTANT: Ensure this key matches the frontend
-    if err != nil {
-        utils.Error("Failed to get file from form", err, map[string]interface{}{
-            "request_id": requestID,
-            "user_id":    userID.String(),
-            "filename":   filename, // Use the safe variable here
-        })
-        h.sendError(w, "Error getting file from form", err, http.StatusBadRequest)
-        return
-    }
-    defer file.Close()
-
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		http.Error(w, "Error getting file from form", http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
 
 	ctx := r.Context()
-
-	// Read file data and calculate hash
 	fileData, err := io.ReadAll(file)
 	if err != nil {
-		h.sendError(w, "Error reading file", err, http.StatusInternalServerError)
+		http.Error(w, "Error reading file", http.StatusInternalServerError)
 		return
 	}
 
@@ -184,18 +168,34 @@ func (h *FileHandler) UploadFile(w http.ResponseWriter, r *http.Request) {
 
 	err = h.repo.CreateUserFile(ctx, newUserFile)
 	if err != nil {
-		h.sendError(w, "Error creating user file record", err, http.StatusInternalServerError)
+		http.Error(w, "Error creating user file record", http.StatusInternalServerError)
 		return
 	}
 
-	// Index file in search service
-	go h.indexFileInSearch(newUserFile, userID, header.Filename, header.Header.Get("Content-Type"), hashString, fileSize)
+	// --- ADDED: Call to index the file in the search service ---
+	go func() {
+		doc := utils.FileDocument{
+			ID:           newUserFile.ID.String(),
+			UserID:       newUserFile.UserID.String(),
+			Filename:     header.Filename,
+			OriginalName: newUserFile.OriginalName,
+			MIMEType:     newUserFile.MimeType,
+			Size:         fileSize,
+			UploadedAt:   newUserFile.UploadedAt,
+			IsPublic:     newUserFile.IsPublic,
+			UploaderName: r.Header.Get("X-User-Email"), // Example: get uploader name from header
+		}
+		if err := h.searchClient.IndexFile(doc); err != nil {
+			log.Printf("ERROR: Failed to index file %s: %v", doc.ID, err)
+		} else {
+			log.Printf("INFO: Successfully indexed file %s", doc.ID)
+		}
+	}()
+	// --- END OF ADDED BLOCK ---
 
-	// Log successful upload
 	duration := time.Since(startTime)
 	utils.LogFileUpload(header.Filename, userID.String(), requestID, fileSize, duration, true)
 
-	// Return success response
 	response := models.UploadResponse{
 		Message:     "File uploaded successfully",
 		FileID:      newUserFile.ID,
@@ -377,7 +377,24 @@ func (h *FileHandler) UploadMultipleFiles(w http.ResponseWriter, r *http.Request
 			results = append(results, result)
 			continue
 		}
-
+		go func(fileToProcess *models.UserFile, fileHeader *multipart.FileHeader) {
+			doc := utils.FileDocument{
+				ID:           fileToProcess.ID.String(),
+				UserID:       fileToProcess.UserID.String(),
+				Filename:     fileHeader.Filename,
+				OriginalName: fileToProcess.OriginalName,
+				MIMEType:     fileToProcess.MimeType,
+				Size:         fileHeader.Size,
+				UploadedAt:   fileToProcess.UploadedAt,
+				IsPublic:     fileToProcess.IsPublic,
+				UploaderName: r.Header.Get("X-User-Email"),
+			}
+			if err := h.searchClient.IndexFile(doc); err != nil {
+				log.Printf("ERROR: Failed to index file %s: %v", doc.ID, err)
+			} else {
+				log.Printf("INFO: Successfully indexed file %s", doc.ID)
+			}
+		}(newUserFile, header)
 		// Index file in search service
 		go h.indexFileInSearch(newUserFile, userID, header.Filename, header.Header.Get("Content-Type"), hashString, header.Size)
 
@@ -850,51 +867,4 @@ func (h *FileHandler) ServePublicFile(w http.ResponseWriter, r *http.Request) {
 
 	// Serve the file
 	http.ServeFile(w, r, filePath)
-}
-func (h *FileHandler) DownloadPublicFile(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	vars := mux.Vars(r)
-	fileID, err := uuid.Parse(vars["id"])
-	if err != nil {
-		h.sendError(w, "Invalid file ID", err, http.StatusBadRequest)
-		return
-	}
-
-	userFile, err := h.repo.GetUserFileByID(ctx, fileID)
-	if err != nil {
-		h.sendError(w, "File not found", err, http.StatusNotFound)
-		return
-	}
-
-	// Only allow download if file is public
-	if !userFile.IsPublic {
-		h.sendError(w, "File is not publicly accessible", nil, http.StatusForbidden)
-		return
-	}
-
-	filePath := filepath.Join(h.storagePath, userFile.Content.SHA256Hash)
-	file, err := os.Open(filePath)
-	if err != nil {
-		h.sendError(w, "Error opening file", err, http.StatusInternalServerError)
-		return
-	}
-	defer file.Close()
-
-	// Set headers for download
-	w.Header().Set("Content-Type", userFile.MimeType)
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", userFile.OriginalName))
-	w.Header().Set("Content-Length", strconv.FormatInt(userFile.Content.Size, 10))
-
-	// Stream the file
-	bytesCopied, err := io.Copy(w, file)
-	if err != nil {
-		h.sendError(w, "Error streaming file", err, http.StatusInternalServerError)
-		return
-	}
-
-	// Increment download count only if fully delivered
-	if bytesCopied == userFile.Content.Size {
-		_ = h.repo.IncrementDownloadCount(ctx, fileID)
-	}
 }
