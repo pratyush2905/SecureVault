@@ -1,17 +1,16 @@
-// userService/server.go
 package main
 
 import (
+	"log"
+	"os"
+	"time"
 	"userService/internal/database"
 	"userService/internal/handler"
 	"userService/internal/middleware"
 	"userService/internal/utils"
-	"log"
-	"os"
-	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/gin-contrib/cors"
+	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 )
 
@@ -26,12 +25,10 @@ func main() {
 	}
 	defer db.Close()
 
-	// Create auth client
 	authServiceURL := os.Getenv("AUTH_SERVICE_URL")
 	if authServiceURL == "" {
 		authServiceURL = "http://localhost:8081"
 	}
-	
 	authClient := utils.NewAuthClient(authServiceURL)
 
 	userRepo := database.NewUserRepository(db)
@@ -39,26 +36,37 @@ func main() {
 
 	r := gin.Default()
 	r.Use(cors.New(cors.Config{
-        AllowOrigins:     []string{"http://localhost:5173"}, // frontend origin
-        AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-        AllowHeaders:     []string{"Origin", "Authorization", "Content-Type"},
-        ExposeHeaders:    []string{"Content-Length"},
-        AllowCredentials: true,
-        MaxAge:           12 * time.Hour,
-    }))
+		AllowOrigins:     []string{"http://localhost:5173"},
+		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowHeaders:     []string{"Origin", "Authorization", "Content-Type"},
+		AllowCredentials: true,
+		MaxAge:           12 * time.Hour,
+	}))
 
-	r.POST("/api/users/internal/profile", userHandler.CreateUserProfileInternal)
-	
-	// User routes with authentication
-	user := r.Group("/api/users")
-	user.Use(middleware.AuthMiddleware(authClient)) // Pass auth client to middleware
+
+	// Group for INTERNAL, service-to-service routes
+	internal := r.Group("/internal")
 	{
-		user.GET("/profile", userHandler.GetProfile)
-		user.PUT("/profile", userHandler.UpdateProfile)
-		user.GET("/quota", userHandler.GetQuota)
-		user.GET("/quota/validate", userHandler.ValidateQuota)
-		user.GET("/stats", userHandler.GetStorageStats)
-		user.PUT("/settings", userHandler.UpdateSettings)
+		userGroup := internal.Group("/users")
+		// Handles POST /internal/users/profile
+		userGroup.POST("/profile", userHandler.CreateUserProfileInternal)
+		// Handles GET /internal/users/batch
+		userGroup.GET("/batch", userHandler.GetUsersBatch)
+	}
+
+	// Group for API, frontend-facing routes
+	api := r.Group("/api")
+	{
+		userGroup := api.Group("/users")
+		userGroup.Use(middleware.AuthMiddleware(authClient))
+		{
+			userGroup.GET("/profile", userHandler.GetProfile)
+			userGroup.PUT("/profile", userHandler.UpdateProfile)
+			userGroup.GET("/quota", userHandler.GetQuota)
+			userGroup.GET("/quota/validate", userHandler.ValidateQuota)
+			userGroup.GET("/stats", userHandler.GetStorageStats)
+			userGroup.PUT("/settings", userHandler.UpdateSettings)
+		}
 	}
 
 	port := os.Getenv("SERVER_PORT")

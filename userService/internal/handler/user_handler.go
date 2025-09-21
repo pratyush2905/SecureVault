@@ -7,6 +7,7 @@ import (
 	"userService/internal/clients"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -61,7 +62,6 @@ func (h *UserHandler) GetQuota(c *gin.Context) {
     }
 
     // 3. Get the user's plan limits (max storage) from the local database
-    // We still call GetUserQuota, but now we only care about the `MaxStorageBytes` value from it.
     quotaPlan, err := h.repo.GetUserQuota(userID)
     if err != nil {
         c.JSON(http.StatusNotFound, gin.H{"error": "Quota plan not found for user"})
@@ -193,35 +193,93 @@ func (h *UserHandler) GetStorageStats(c *gin.Context) {
 }
 
 func (h *UserHandler) CreateUserProfileInternal(c *gin.Context) {
-    // Only allow internal requests
     if c.GetHeader("X-Internal-Request") != "true" {
-        c.JSON(http.StatusForbidden, gin.H{"error": "Internal endpoint only"})
+        c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden: Internal endpoint only"})
         return
     }
-    
-    userIDStr := c.GetHeader("X-User-ID")
-    if userIDStr == "" {
-        c.JSON(http.StatusBadRequest, gin.H{"error": "User ID required"})
+
+    // Define a struct to bind the incoming JSON body
+    var req struct {
+        UserID   string `json:"user_id"`
+        FullName string `json:"full_name"`
+    }
+
+    // Bind the JSON from the request body to the struct
+    if err := c.ShouldBindJSON(&req); err != nil {
+        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body: " + err.Error()})
         return
     }
-    
-    userID, err := uuid.Parse(userIDStr)
+
+    userID, err := uuid.Parse(req.UserID)
     if err != nil {
-        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID"})
+        c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user ID format in request body"})
         return
     }
     
-    // Create user profile
-    if err := h.repo.CreateUserProfile(userID); err != nil {
-        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create profile"})
+    if err := h.repo.CreateUserProfile(userID, req.FullName); err != nil {
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user profile"})
         return
     }
     
-    // Create user quota
+    // Also create the user's quota record
     if err := h.repo.CreateUserQuota(userID); err != nil {
-        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create quota"})
+        // This could be made more robust (e.g., transactional), but for now, we'll log it
+        log.Printf("WARN: User profile was created for %s, but quota creation failed: %v", userID, err)
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user quota"})
         return
     }
     
-    c.JSON(http.StatusCreated, gin.H{"message": "User profile created successfully"})
+    c.JSON(http.StatusCreated, gin.H{"message": "User profile and quota created successfully"})
+}
+
+
+func (h *UserHandler) GetUsersBatch(c *gin.Context) {
+    // Check for an internal request header for security
+    if c.GetHeader("X-Internal-Request") != "true" {
+        c.JSON(http.StatusForbidden, gin.H{"error": "Forbidden: Internal endpoint only"})
+        c.Abort()
+        return
+    }
+
+    // Get IDs from the query parameter (e.g., "?ids=id1,id2,id3")
+    idsQuery := c.Query("ids")
+    if idsQuery == "" {
+        c.JSON(http.StatusBadRequest, gin.H{"error": "User IDs are required"})
+        return
+    }
+
+    log.Printf("DEBUG: Received batch request for IDs: %s", idsQuery)
+    
+    userIDStrings := strings.Split(idsQuery, ",")
+    var userIDs []uuid.UUID
+    for _, idStr := range userIDStrings {
+        id, err := uuid.Parse(idStr)
+        if err == nil {
+            userIDs = append(userIDs, id)
+        } else {
+            log.Printf("WARN: Failed to parse user ID: %s", idStr)
+        }
+    }
+
+    log.Printf("DEBUG: Parsed %d valid UUIDs from request", len(userIDs))
+    
+    if len(userIDs) == 0 {
+        c.JSON(http.StatusOK, []interface{}{}) // Return empty list if no valid IDs
+        return
+    }
+
+    // Fetch user profiles from the database
+    profiles, err := h.repo.GetUsersByIDs(userIDs)
+    if err != nil {
+        log.Printf("ERROR: Failed to retrieve user profiles: %v", err)
+        c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve user profiles"})
+        return
+    }
+
+    log.Printf("DEBUG: Found %d user profiles in database", len(profiles))
+    for i, profile := range profiles {
+        log.Printf("DEBUG: Profile %d: ID=%s, FullName='%s'", i, profile.UserID, profile.FullName)
+    }
+
+    c.JSON(http.StatusOK, profiles)
 }

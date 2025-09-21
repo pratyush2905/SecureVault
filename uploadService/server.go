@@ -31,20 +31,22 @@ func main() {
 	db := database.GetDB()
 	repo := database.NewPGFileRepository(db)
     fileHandler := handler.NewFileHandler(repo)
-    internalHandler := handler.NewInternalHandler(repo) // Create the new handler
+    internalHandler := handler.NewInternalHandler(repo) 
 
     router := mux.NewRouter()
 
     // --- INTERNAL SERVICE-TO-SERVICE ROUTE ---
     internalRouter := router.PathPrefix("/internal").Subrouter()
     internalRouter.HandleFunc("/users/{userID}/storage", internalHandler.GetUserStorageUsage).Methods("GET")
+	internalRouter.HandleFunc("/files/public", fileHandler.ListPublicFiles).Methods("GET")
 
 	// --- PUBLIC ENDPOINTS (NO AUTH MIDDLEWARE) ---
 	// These routes will NOT have the AuthMiddleware but will have CORS and Logging.
 	public := router.PathPrefix("/public").Subrouter()
 	public.Use(middleware.CORSMiddleware, middleware.LoggingMiddleware)
 	public.HandleFunc("/files/{id}", fileHandler.GetPublicFile).Methods("GET", "OPTIONS")
-	public.HandleFunc("/files/{id}/download", fileHandler.DownloadPublicFile).Methods("GET", "OPTIONS")
+	public.HandleFunc("/download/{id}", fileHandler.DownloadPublicFile).Methods("GET")
+	// public.HandleFunc("/files", fileHandler.ListPublicFiles).Methods("GET", "OPTIONS")
 
 	// --- PROTECTED API ENDPOINTS (REQUIRE AUTH) ---
 	api := router.PathPrefix("/api").Subrouter()
@@ -62,8 +64,7 @@ func main() {
 	// File operations (protected)
 	// "OPTIONS" is added to the Methods() list for all endpoints that will be called from the browser.
 	api.HandleFunc("/files", fileHandler.ListFiles).Methods("GET", "OPTIONS")
-	api.HandleFunc("/files", fileHandler.UploadFile).Methods("POST", "OPTIONS")
-	api.HandleFunc("/files/multiple", fileHandler.UploadMultipleFiles).Methods("POST", "OPTIONS")
+	api.HandleFunc("/files", fileHandler.HandleUploads).Methods("POST", "OPTIONS")
 	api.HandleFunc("/files/{id}", fileHandler.GetFile).Methods("GET", "OPTIONS")
 	api.HandleFunc("/files/{id}/download", fileHandler.DownloadFile).Methods("GET", "OPTIONS")
 	api.HandleFunc("/files/{id}", fileHandler.DeleteFile).Methods("DELETE", "OPTIONS")

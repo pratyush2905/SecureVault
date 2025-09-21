@@ -7,7 +7,9 @@ import (
 	"adminService/internal/utils"
 	"log"
 	"os"
+	"time"
 
+	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 )
@@ -28,13 +30,20 @@ func main() {
 	if authServiceURL == "" {
 		authServiceURL = "http://localhost:8081"
 	}
-	
+
 	authClient := utils.NewAuthClient(authServiceURL)
 
 	adminRepo := database.NewAdminRepository(db)
 	adminHandler := handler.NewAdminHandler(adminRepo)
 
 	r := gin.Default()
+	r.Use(cors.New(cors.Config{
+		AllowOrigins:     []string{"http://localhost:5173", "http://localhost:3000"},
+		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept"},
+		AllowCredentials: true,
+		MaxAge:           12 * time.Hour,
+	}))
 
 	// Health check (no auth required)
 	r.GET("/api/health", func(c *gin.Context) {

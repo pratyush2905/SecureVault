@@ -60,7 +60,7 @@ type StorageStats struct {
 	TotalStorageUsed    int64   `json:"total_storage_used"`
 	TotalStorageSaved   int64   `json:"total_storage_saved"`
 	DeduplicationRate   float64 `json:"deduplication_rate"`
-	AverageFileSize     int64   `json:"average_file_size"`
+	AverageFileSize     float64   `json:"average_file_size"`
 	LargestFile         int64   `json:"largest_file"`
 }
 

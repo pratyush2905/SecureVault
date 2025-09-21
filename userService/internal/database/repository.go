@@ -5,7 +5,8 @@ import (
 	"encoding/json"
 	"time"
 	"userService/internal/models"
-
+	"strconv"
+	"strings"
 	"github.com/google/uuid"
 	// "github.com/lib/pq"
 	"log"
@@ -19,7 +20,7 @@ func NewUserRepository(db *sql.DB) *UserRepository {
 	return &UserRepository{db: db}
 }
 
-func (r *UserRepository) CreateUserProfile(userID uuid.UUID) error {
+func (r *UserRepository) CreateUserProfile(userID uuid.UUID, fullName string) error {
 	query := `INSERT INTO user_profiles (user_id, full_name, storage_stats, settings) 
               VALUES ($1, $2, $3, $4)`
 
@@ -36,10 +37,10 @@ func (r *UserRepository) CreateUserProfile(userID uuid.UUID) error {
 	}
 
 	statsJSON, _ := json.Marshal(storageStats)
-	settingsJSON, _ := json.Marshal(settings)
+    settingsJSON, _ := json.Marshal(settings)
 
-	_, err := r.db.Exec(query, userID, "", statsJSON, settingsJSON)
-	return err
+	_, err := r.db.Exec(query, userID, fullName, statsJSON, settingsJSON)
+    return err
 }
 
 func (r *UserRepository) CreateUserQuota(userID uuid.UUID) error {
@@ -139,4 +140,64 @@ func (r *UserRepository) UpdateStorageStats(userID uuid.UUID, stats models.Stora
 	statsJSON, _ := json.Marshal(stats)
 	_, err := r.db.Exec(query, statsJSON, time.Now(), userID)
 	return err
+}
+func (r *UserRepository) GetUsersByIDs(userIDs []uuid.UUID) ([]models.UserProfile, error) {
+    var profiles []models.UserProfile
+    if len(userIDs) == 0 {
+        return profiles, nil
+    }
+
+    log.Printf("DEBUG: Querying database for %d user IDs: %v", len(userIDs), userIDs)
+    
+    // Build the placeholders for the IN clause
+    placeholders := make([]string, len(userIDs))
+    args := make([]interface{}, len(userIDs))
+    for i, id := range userIDs {
+        placeholders[i] = "$" + strconv.Itoa(i+1)
+        args[i] = id
+    }
+
+    query := `
+        SELECT 
+            up.user_id,
+            u.email, 
+            COALESCE(NULLIF(up.full_name, ''), u.name) as full_name,
+            up.storage_stats, 
+            up.settings, 
+            up.created_at, 
+            up.updated_at 
+        FROM 
+            user_profiles up
+        JOIN 
+            users u ON up.user_id = u.id
+        WHERE 
+            up.user_id IN (` + strings.Join(placeholders, ",") + `)`
+
+    log.Printf("DEBUG: Executing query: %s with args: %v", query, args)
+    
+    rows, err := r.db.Query(query, args...)
+    if err != nil {
+        log.Printf("ERROR: Database query failed: %v", err)
+        return nil, err
+    }
+    defer rows.Close()
+
+    for rows.Next() {
+        var profile models.UserProfile
+        var statsJSON, settingsJSON []byte
+        err := rows.Scan(
+            &profile.UserID, &profile.Email, &profile.FullName, &statsJSON, &settingsJSON,
+            &profile.CreatedAt, &profile.UpdatedAt,
+        )
+        if err != nil {
+            log.Printf("ERROR: Failed to scan row: %v", err)
+            return nil, err
+        }
+        json.Unmarshal(statsJSON, &profile.StorageStats)
+        json.Unmarshal(settingsJSON, &profile.Settings)
+        profiles = append(profiles, profile)
+    }
+    
+    log.Printf("DEBUG: Retrieved %d profiles from database", len(profiles))
+    return profiles, nil
 }

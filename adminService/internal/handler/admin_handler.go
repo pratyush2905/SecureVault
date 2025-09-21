@@ -3,8 +3,10 @@ package handler
 import (
 	"adminService/internal/database"
 	"adminService/internal/models"
+	"adminService/internal/clients"
 	"net/http"
 	"strconv"
+	"log"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -12,28 +14,37 @@ import (
 
 type AdminHandler struct {
 	repo *database.AdminRepository
+	uploadClient *clients.UploadServiceClient
 }
 
 func NewAdminHandler(repo *database.AdminRepository) *AdminHandler {
-	return &AdminHandler{repo: repo}
+	return &AdminHandler{
+		repo: repo,
+		uploadClient: clients.NewUploadServiceClient(),
+	}
 }
 
 // System Statistics
 func (h *AdminHandler) GetSystemStats(c *gin.Context) {
-	stats, err := h.repo.GetSystemStats()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, models.AdminResponse{
-			Success: false,
-			Message: "Failed to get system statistics",
-		})
-		return
-	}
+    // Add headers to prevent caching
+    c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+    c.Header("Pragma", "no-cache")
+    c.Header("Expires", "0")
+    
+    stats, err := h.repo.GetSystemStats()
+    if err != nil {
+        c.JSON(http.StatusInternalServerError, models.AdminResponse{
+            Success: false,
+            Message: "Failed to get system statistics",
+        })
+        return
+    }
 
-	c.JSON(http.StatusOK, models.AdminResponse{
-		Success: true,
-		Message: "System statistics retrieved successfully",
-		Data:    stats,
-	})
+    c.JSON(http.StatusOK, models.AdminResponse{
+        Success: true,
+        Message: "System statistics retrieved successfully",
+        Data:    stats,
+    })
 }
 
 // User Management
@@ -257,6 +268,56 @@ func (h *AdminHandler) DeleteFile(c *gin.Context) {
 	})
 }
 
+func (h *AdminHandler) GetUserQuota(c *gin.Context) {
+	userIDStr := c.Param("id")
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.AdminResponse{
+			Success: false,
+			Message: "Invalid user ID",
+		})
+		return
+	}
+
+	// 1. Get the REAL-TIME used storage from the upload-service
+	usedBytes, err := h.uploadClient.GetUserStorage(c.Request.Context(), userID.String())
+	if err != nil {
+		log.Printf("ERROR: Failed to get storage from upload-service for user %s: %v", userID, err)
+		c.JSON(http.StatusServiceUnavailable, models.AdminResponse{
+			Success: false,
+			Message: "Could not retrieve user storage data",
+		})
+		return
+	}
+	
+	// 2. Get the max storage limit from the local database
+	maxBytes, _, err := h.repo.GetUserQuota(userID) // We ignore the stale usedBytes from the repo now
+	if err != nil {
+		c.JSON(http.StatusNotFound, models.AdminResponse{
+			Success: false,
+			Message: "Quota plan not found",
+		})
+		return
+	}
+
+	// 3. Calculate percentage and build the final, accurate response
+	var usagePercentage float64
+	if maxBytes > 0 {
+		usagePercentage = (float64(usedBytes) / float64(maxBytes)) * 100
+	}
+
+	c.JSON(http.StatusOK, models.AdminResponse{
+		Success: true,
+		Message: "Quota retrieved successfully",
+		Data: map[string]interface{}{
+			"max_storage_bytes":  maxBytes,
+			"used_storage_bytes": usedBytes, // Use the live value
+			"available_bytes":    maxBytes - usedBytes,
+			"usage_percentage":   usagePercentage,
+		},
+	})
+}
+
 // Quota Management
 func (h *AdminHandler) UpdateUserQuota(c *gin.Context) {
 	userIDStr := c.Param("id")
@@ -290,37 +351,5 @@ func (h *AdminHandler) UpdateUserQuota(c *gin.Context) {
 	c.JSON(http.StatusOK, models.AdminResponse{
 		Success: true,
 		Message: "Quota updated successfully",
-	})
-}
-
-func (h *AdminHandler) GetUserQuota(c *gin.Context) {
-	userIDStr := c.Param("id")
-	userID, err := uuid.Parse(userIDStr)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, models.AdminResponse{
-			Success: false,
-			Message: "Invalid user ID",
-		})
-		return
-	}
-
-	maxBytes, usedBytes, err := h.repo.GetUserQuota(userID)
-	if err != nil {
-		c.JSON(http.StatusNotFound, models.AdminResponse{
-			Success: false,
-			Message: "Quota not found",
-		})
-		return
-	}
-
-	c.JSON(http.StatusOK, models.AdminResponse{
-		Success: true,
-		Message: "Quota retrieved successfully",
-		Data: map[string]interface{}{
-			"max_storage_bytes":  maxBytes,
-			"used_storage_bytes": usedBytes,
-			"available_bytes":    maxBytes - usedBytes,
-			"usage_percentage":   float64(usedBytes) / float64(maxBytes) * 100,
-		},
 	})
 }

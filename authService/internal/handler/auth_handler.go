@@ -4,10 +4,13 @@ import (
 	"authService/internal/database"
 	"authService/internal/models"
 	"authService/internal/utils"
+	// "bytes"
+	// "encoding/json"
 	"log"
 	"net/http"
-	"os"
+	// "os"
 	"strings"
+	"context"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -16,23 +19,24 @@ import (
 
 type AuthHandler struct {
 	repo *database.AuthRepository
+	userServiceClient *utils.UserServiceClient
 }
-
 func NewAuthHandler(repo *database.AuthRepository) *AuthHandler {
-	return &AuthHandler{repo: repo}
+	return &AuthHandler{
+		repo:            repo,
+		userServiceClient: utils.NewUserServiceClient(),
+	}
 }
-
 func (h *AuthHandler) Register(c *gin.Context) {
 	var req models.RegisterRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid request body"})
 		return
 	}
 
-	// Check if user already exists
 	existingUser, _ := h.repo.GetUserByEmail(req.Email)
 	if existingUser != nil {
-		c.JSON(http.StatusConflict, gin.H{"error": "User already exists"})
+		c.JSON(http.StatusConflict, gin.H{"error": "User with this email already exists"})
 		return
 	}
 
@@ -47,6 +51,15 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	go func() {
+		err := h.userServiceClient.CreateUserProfile(context.Background(), user.ID.String(), user.Name)
+		if err != nil {
+			log.Printf("WARN: Failed to create user profile for user %s: %v", user.ID, err)
+		} else {
+			log.Printf("INFO: Successfully triggered profile creation for user %s", user.ID)
+		}
+	}()
+
 	token, err := utils.GenerateToken(user.ID, user.Email, user.Role)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate token"})
@@ -58,35 +71,6 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		Token: token,
 		User:  *user,
 	})
-
-	go func() {
-		// Call user service to create profile (async)
-		userServiceURL := os.Getenv("USER_SERVICE_URL")
-		if userServiceURL == "" {
-			userServiceURL = "http://user-service:8082"
-		}
-
-		client := &http.Client{}
-		req, err := http.NewRequest("POST", userServiceURL+"/api/users/internal/profile", nil)
-		if err != nil {
-			log.Printf("Failed to create request for user profile: %v", err)
-			return
-		}
-
-		req.Header.Set("X-User-ID", user.ID.String())
-		req.Header.Set("X-Internal-Request", "true")
-
-		resp, err := client.Do(req)
-		if err != nil {
-			log.Printf("Failed to create user profile: %v", err)
-			return
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusCreated {
-			log.Printf("Failed to create user profile, status: %d", resp.StatusCode)
-		}
-	}()
 }
 
 func (h *AuthHandler) Login(c *gin.Context) {

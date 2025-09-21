@@ -15,6 +15,7 @@ type User struct {
 
 type UserProfile struct {
 	UserID      uuid.UUID `json:"user_id" db:"user_id"`
+	Email        string       `json:"email" db:"email"`
 	FullName    string    `json:"full_name" db:"full_name"`
 	StorageStats StorageStats `json:"storage_stats" db:"storage_stats"`
 	Settings    UserSettings `json:"settings" db:"settings"`

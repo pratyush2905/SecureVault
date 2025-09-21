@@ -10,11 +10,6 @@ services:
       - "9200:9200"
     volumes:
       - elastic_data:/usr/share/elasticsearch/data
-    healthcheck:
-      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -vq '\"status\":\"red\"'"]
-      interval: 10s
-      timeout: 10s
-      retries: 10
 
   postgres:
     image: postgres:15
@@ -26,11 +21,6 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d file_service"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
   auth-service:
     build: ./authService
@@ -41,8 +31,7 @@ services:
       - DATABASE_URL=postgres://postgres:password@postgres:5432/file_service?sslmode=disable
       - USER_SERVICE_URL=http://user-service:8082
     depends_on:
-      postgres:
-        condition: service_healthy
+      - postgres
 
   upload-service:
     build: ./uploadService
@@ -55,13 +44,12 @@ services:
       - SEARCH_SERVICE_URL=http://search-service:8083
       - AUTH_SERVICE_URL=http://auth-service:8081
       - ENVIRONMENT=production
+    volumes:
+      - upload_data:/app/uploads
     depends_on:
-      postgres:
-        condition: service_healthy
-      search-service:
-        condition: service_started
-      auth-service:
-        condition: service_started
+      - postgres
+      - search-service
+      - auth-service
 
   search-service:
     build: ./searchService
@@ -72,10 +60,8 @@ services:
       - ELASTICSEARCH_URL=http://elasticsearch:9200
       - AUTH_SERVICE_URL=http://auth-service:8081
     depends_on:
-      elasticsearch:
-        condition: service_healthy
-      auth-service:
-        condition: service_started
+      - elasticsearch
+      - auth-service
 
   user-service:
     build: ./userService
@@ -87,10 +73,8 @@ services:
       - AUTH_SERVICE_URL=http://auth-service:8081
       - UPLOAD_SERVICE_URL=http://upload-service:8080
     depends_on:
-      postgres:
-        condition: service_healthy
-      auth-service:
-        condition: service_started
+      - postgres
+      - auth-service
 
   admin-service:
     build: ./adminService
@@ -100,11 +84,27 @@ services:
       - SERVER_PORT=8084
       - DATABASE_URL=postgres://postgres:password@postgres:5432/file_service?sslmode=disable
       - AUTH_SERVICE_URL=http://auth-service:8081
+      - UPLOAD_SERVICE_URL=http://upload-service:8080
     depends_on:
-      postgres:
-        condition: service_healthy
-      auth-service:
-        condition: service_started
+      - postgres
+      - auth-service
+      - upload-service
+
+  public-file-service:
+    build: ./publicFileService
+    ports:
+      - "8085:8085"
+    environment:
+      - SERVER_PORT=8085
+      - UPLOAD_SERVICE_URL=http://upload-service:8080
+      - USER_SERVICE_URL=http://user-service:8082
+    depends_on:
+      - upload-service
+      - user-service
+
+networks:
+  app-network:
+    driver: bridge
 
 volumes:
   elastic_data:

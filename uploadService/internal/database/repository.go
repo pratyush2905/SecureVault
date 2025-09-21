@@ -15,17 +15,17 @@ type FileRepository interface {
 	IncrementFileContentReferenceCount(ctx context.Context, id uuid.UUID) error
 	CreateFileContent(ctx context.Context, content *models.FileContent) error
 	CreateUserFile(ctx context.Context, userFile *models.UserFile) error
-	GetUserStorageUsage(ctx context.Context, userID uuid.UUID) (int64, error)
+	// GetUserStorageUsage(ctx context.Context, userID uuid.UUID) (int64, error)
 	GetUserFileByID(ctx context.Context, id uuid.UUID) (*models.UserFile, error)
 	GetUserFiles(ctx context.Context, userID uuid.UUID) ([]*models.UserFile, error)
-	// DeleteUserFile deletes the mapping row owned by user, decrements reference_count,
-	// and returns the underlying content hash and whether the physical content should be removed.
-	// removedContent is true when reference_count reached zero and the file_contents row was deleted.
 	DeleteUserFile(ctx context.Context, id uuid.UUID, userID uuid.UUID) (contentHash string, removedContent bool, err error)
-	GetStorageStats(ctx context.Context, userID uuid.UUID) (*models.StatsResponse, error)
+	// GetStorageStats(ctx context.Context, userID uuid.UUID) (*models.StatsResponse, error)
 	IncrementDownloadCount(ctx context.Context, id uuid.UUID) error
 	UpdateSharing(ctx context.Context, id uuid.UUID, userID uuid.UUID, isPublic bool) error
+	GetPublicFiles(ctx context.Context) ([]*models.UserFile, error)
 	GetPublicFile(ctx context.Context, fileID uuid.UUID) (*models.UserFile, error)
+	GetUserStorageUsage(ctx context.Context, userID uuid.UUID) (int64, error)
+	GetStorageStats(ctx context.Context, userID uuid.UUID) (*models.StatsResponse, error)
 }
 
 type PGFileRepository struct {
@@ -90,14 +90,61 @@ func (r *PGFileRepository) CreateUserFile(ctx context.Context, userFile *models.
 }
 
 func (r *PGFileRepository) GetUserStorageUsage(ctx context.Context, userID uuid.UUID) (int64, error) {
-	query := `SELECT COALESCE(SUM(fc.size), 0) 
-	          FROM user_files uf
-	          JOIN file_contents fc ON uf.file_content_id = fc.id
-	          WHERE uf.user_id = $1`
+	query := `
+		SELECT COALESCE(SUM(fc.size), 0)
+		FROM user_files uf
+		JOIN file_contents fc ON uf.file_content_id = fc.id
+		WHERE uf.user_id = $1`
 
 	var totalSize int64
 	err := r.db.QueryRow(ctx, query, userID).Scan(&totalSize)
-	return totalSize, err
+	if err != nil {
+		return 0, fmt.Errorf("failed to get user storage usage: %w", err)
+	}
+	return totalSize, nil
+}
+
+func (r *PGFileRepository) GetStorageStats(ctx context.Context, userID uuid.UUID) (*models.StatsResponse, error) {
+	var originalStorage int64
+	var actualUsed float64 // Use float64 to capture the fractional value from the query
+
+	// 1. Calculate Original Storage: Sum the size of every file reference the user owns.
+	// This query is correct and remains the same.
+	originalQuery := `
+		SELECT COALESCE(SUM(fc.size), 0)
+		FROM user_files uf
+		JOIN file_contents fc ON uf.file_content_id = fc.id
+		WHERE uf.user_id = $1`
+	err := r.db.QueryRow(ctx, originalQuery, userID).Scan(&originalStorage)
+	if err != nil {
+		return nil, fmt.Errorf("failed to calculate original storage: %w", err)
+	}
+
+	// 2. Calculate Actual Used Storage (Deduplicated): Sum the fractional cost of each file.
+	// The cost of each file for a user is its size divided by how many total users share it.
+	actualQuery := `
+		SELECT COALESCE(SUM(fc.size::decimal / fc.reference_count), 0)
+		FROM user_files uf
+		JOIN file_contents fc ON uf.file_content_id = fc.id
+		WHERE uf.user_id = $1`
+	err = r.db.QueryRow(ctx, actualQuery, userID).Scan(&actualUsed)
+	if err != nil {
+		return nil, fmt.Errorf("failed to calculate actual used storage: %w", err)
+	}
+	
+	actualUsedInt := int64(actualUsed)
+	storageSaved := originalStorage - actualUsedInt
+	var storageSavedPercent float64
+	if originalStorage > 0 {
+		storageSavedPercent = (float64(storageSaved) / float64(originalStorage)) * 100
+	}
+
+	return &models.StatsResponse{
+		TotalStorageUsed:    actualUsedInt,
+		OriginalStorage:     originalStorage,
+		StorageSaved:        storageSaved,
+		StorageSavedPercent: storageSavedPercent,
+	}, nil
 }
 
 func (r *PGFileRepository) GetUserFileByID(ctx context.Context, id uuid.UUID) (*models.UserFile, error) {
@@ -234,39 +281,6 @@ func (r *PGFileRepository) DeleteUserFile(ctx context.Context, id uuid.UUID, use
 	return contentHash, removedContent, nil
 }
 
-func (r *PGFileRepository) GetStorageStats(ctx context.Context, userID uuid.UUID) (*models.StatsResponse, error) {
-	// Get total storage used by user (deduplicated)
-	totalUsed, err := r.GetUserStorageUsage(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-
-	// Get original storage size (before deduplication)
-	var originalSize int64
-	query := `SELECT COALESCE(SUM(fc.size), 0) 
-			  FROM user_files uf 
-			  JOIN file_contents fc ON uf.file_content_id = fc.id 
-			  WHERE uf.user_id = $1`
-	err = r.db.QueryRow(ctx, query, userID).Scan(&originalSize)
-	if err != nil {
-		return nil, err
-	}
-
-	// Calculate savings
-	storageSaved := originalSize - totalUsed
-	var storageSavedPercent float64
-	if originalSize > 0 {
-		storageSavedPercent = float64(storageSaved) / float64(originalSize) * 100
-	}
-
-	return &models.StatsResponse{
-		TotalStorageUsed:    totalUsed,
-		OriginalStorage:     originalSize,
-		StorageSaved:        storageSaved,
-		StorageSavedPercent: storageSavedPercent,
-	}, nil
-}
-
 func (r *PGFileRepository) IncrementDownloadCount(ctx context.Context, id uuid.UUID) error {
 	query := `UPDATE user_files SET download_count = download_count + 1 WHERE id = $1`
 	_, err := r.db.Exec(ctx, query, id)
@@ -274,49 +288,104 @@ func (r *PGFileRepository) IncrementDownloadCount(ctx context.Context, id uuid.U
 }
 
 func (r *PGFileRepository) UpdateSharing(ctx context.Context, fileID, userID uuid.UUID, isPublic bool) error {
-    result, err := r.db.Exec(ctx, `
+	result, err := r.db.Exec(ctx, `
         UPDATE user_files 
         SET is_public = $1 
         WHERE id = $2 AND user_id = $3
     `, isPublic, fileID, userID)
-    
-    if err != nil {
-        return err
-    }
-    
+
+	if err != nil {
+		return err
+	}
+
 	rowsAffected := result.RowsAffected()
-	
+
 	if rowsAffected == 0 {
 		return fmt.Errorf("file not found or user not authorized")
 	}
-	
+
 	return nil
 }
 
-// GetPublicFile fetches a file if it is marked public
+func (r *PGFileRepository) GetPublicFiles(ctx context.Context) ([]*models.UserFile, error) {
+	query := `SELECT uf.id, uf.user_id, uf.file_content_id, uf.original_name,
+					 uf.mime_type, uf.uploaded_at, uf.is_public, uf.download_count,
+					 fc.sha256_hash, fc.size
+			  FROM user_files uf
+			  JOIN file_contents fc ON uf.file_content_id = fc.id
+			  WHERE uf.is_public = true
+			  ORDER BY uf.uploaded_at DESC` // You can also order by download_count DESC
+
+	rows, err := r.db.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query public files: %w", err)
+	}
+	defer rows.Close()
+
+	var files []*models.UserFile
+	for rows.Next() {
+		var userFile models.UserFile
+		var content models.FileContent
+
+		err := rows.Scan(
+			&userFile.ID,
+			&userFile.UserID,
+			&userFile.FileContentID,
+			&userFile.OriginalName,
+			&userFile.MimeType,
+			&userFile.UploadedAt,
+			&userFile.IsPublic,
+			&userFile.DownloadCount,
+			&content.SHA256Hash,
+			&content.Size,
+		)
+
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan public file row: %w", err)
+		}
+
+		userFile.Content = &content
+		files = append(files, &userFile)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error during public files iteration: %w", err)
+	}
+
+	return files, nil
+}
+
 func (r *PGFileRepository) GetPublicFile(ctx context.Context, fileID uuid.UUID) (*models.UserFile, error) {
-    var userFile models.UserFile
-    var content models.FileContent
-    
-    query := `
-        SELECT uf.id, uf.user_id, uf.file_content_id, uf.original_name, 
-               uf.mime_type, uf.uploaded_at, uf.is_public, uf.download_count,
-               fc.id, fc.sha256_hash, fc.size, fc.created_at, fc.reference_count
-        FROM user_files uf
-        JOIN file_contents fc ON uf.file_content_id = fc.id
-        WHERE uf.id = $1 AND uf.is_public = true
-    `
-    
+	query := `SELECT uf.id, uf.user_id, uf.file_content_id, uf.original_name,
+					 uf.mime_type, uf.uploaded_at, uf.is_public, uf.download_count,
+					 fc.sha256_hash, fc.size
+			  FROM user_files uf
+			  JOIN file_contents fc ON uf.file_content_id = fc.id
+			  WHERE uf.id = $1 AND uf.is_public = true`
+
+	var userFile models.UserFile
+	var content models.FileContent
+
 	err := r.db.QueryRow(ctx, query, fileID).Scan(
-		&userFile.ID, &userFile.UserID, &userFile.FileContentID, &userFile.OriginalName,
-		&userFile.MimeType, &userFile.UploadedAt, &userFile.IsPublic, &userFile.DownloadCount,
-		&content.ID, &content.SHA256Hash, &content.Size, &content.CreatedAt, &content.ReferenceCount,
+		&userFile.ID,
+		&userFile.UserID,
+		&userFile.FileContentID,
+		&userFile.OriginalName,
+		&userFile.MimeType,
+		&userFile.UploadedAt,
+		&userFile.IsPublic,
+		&userFile.DownloadCount,
+		&content.SHA256Hash,
+		&content.Size,
 	)
-    
-    if err != nil {
-        return nil, err
-    }
-    
-    userFile.Content = &content
-    return &userFile, nil
+
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, fmt.Errorf("public file with ID %s not found", fileID)
+		}
+		return nil, fmt.Errorf("failed to get public file: %w", err)
+	}
+
+	userFile.Content = &content
+	return &userFile, nil
 }

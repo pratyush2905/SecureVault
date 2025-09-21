@@ -21,7 +21,7 @@ func NewAdminRepository(db *sql.DB) *AdminRepository {
 // User Management
 func (r *AdminRepository) GetAllUsers(page, pageSize int) ([]models.User, int64, error) {
 	offset := (page - 1) * pageSize
-	
+
 	// Get total count
 	var total int64
 	countQuery := `SELECT COUNT(*) FROM users`
@@ -35,7 +35,7 @@ func (r *AdminRepository) GetAllUsers(page, pageSize int) ([]models.User, int64,
 			  FROM users 
 			  ORDER BY created_at DESC 
 			  LIMIT $1 OFFSET $2`
-	
+
 	rows, err := r.db.Query(query, pageSize, offset)
 	if err != nil {
 		return nil, 0, err
@@ -45,7 +45,7 @@ func (r *AdminRepository) GetAllUsers(page, pageSize int) ([]models.User, int64,
 	var users []models.User
 	for rows.Next() {
 		var user models.User
-		err := rows.Scan(&user.ID, &user.Email, &user.Name, &user.Role, 
+		err := rows.Scan(&user.ID, &user.Email, &user.Name, &user.Role,
 			&user.CreatedAt, &user.UpdatedAt, &user.IsActive)
 		if err != nil {
 			return nil, 0, err
@@ -59,14 +59,14 @@ func (r *AdminRepository) GetAllUsers(page, pageSize int) ([]models.User, int64,
 func (r *AdminRepository) GetUserByID(userID uuid.UUID) (*models.User, error) {
 	query := `SELECT id, email, name, role, created_at, updated_at, is_active 
 			  FROM users WHERE id = $1`
-	
+
 	var user models.User
-	err := r.db.QueryRow(query, userID).Scan(&user.ID, &user.Email, &user.Name, 
+	err := r.db.QueryRow(query, userID).Scan(&user.ID, &user.Email, &user.Name,
 		&user.Role, &user.CreatedAt, &user.UpdatedAt, &user.IsActive)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return &user, nil
 }
 
@@ -78,11 +78,11 @@ func (r *AdminRepository) CreateUser(req models.CreateUserRequest) (*models.User
 
 	userID := uuid.New()
 	now := time.Now()
-	
+
 	query := `INSERT INTO users (id, email, name, password_hash, role, created_at, updated_at, is_active) 
 			  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
-	
-	_, err = r.db.Exec(query, userID, req.Email, req.Name, string(hashedPassword), 
+
+	_, err = r.db.Exec(query, userID, req.Email, req.Name, string(hashedPassword),
 		req.Role, now, now, true)
 	if err != nil {
 		return nil, err
@@ -140,7 +140,7 @@ func (r *AdminRepository) DeleteUser(userID uuid.UUID) error {
 // File Management
 func (r *AdminRepository) GetAllFiles(page, pageSize int) ([]models.FileInfo, int64, error) {
 	offset := (page - 1) * pageSize
-	
+
 	// Get total count
 	var total int64
 	countQuery := `SELECT COUNT(*) FROM user_files`
@@ -157,7 +157,7 @@ func (r *AdminRepository) GetAllFiles(page, pageSize int) ([]models.FileInfo, in
 			  JOIN file_contents fc ON uf.file_content_id = fc.id
 			  ORDER BY uf.uploaded_at DESC
 			  LIMIT $1 OFFSET $2`
-	
+
 	rows, err := r.db.Query(query, pageSize, offset)
 	if err != nil {
 		return nil, 0, err
@@ -167,7 +167,7 @@ func (r *AdminRepository) GetAllFiles(page, pageSize int) ([]models.FileInfo, in
 	var files []models.FileInfo
 	for rows.Next() {
 		var file models.FileInfo
-		err := rows.Scan(&file.ID, &file.UserID, &file.UserEmail, &file.OriginalName, 
+		err := rows.Scan(&file.ID, &file.UserID, &file.UserEmail, &file.OriginalName,
 			&file.MimeType, &file.Size, &file.UploadedAt, &file.IsPublic, &file.ReferenceCount)
 		if err != nil {
 			return nil, 0, err
@@ -194,75 +194,113 @@ func (r *AdminRepository) GetUserStats() (*models.UserStats, error) {
 		COUNT(CASE WHEN role = 'admin' THEN 1 END) as admin_users,
 		COUNT(CASE WHEN role = 'user' THEN 1 END) as regular_users
 		FROM users`
-	
+
 	var stats models.UserStats
-	err := r.db.QueryRow(query).Scan(&stats.TotalUsers, &stats.ActiveUsers, 
+	err := r.db.QueryRow(query).Scan(&stats.TotalUsers, &stats.ActiveUsers,
 		&stats.InactiveUsers, &stats.AdminUsers, &stats.RegularUsers)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	return &stats, nil
 }
 
 func (r *AdminRepository) GetFileStats() (*models.FileStats, error) {
 	query := `SELECT 
 		COUNT(DISTINCT uf.id) as total_files,
-		SUM(fc.size) as total_size,
+		COALESCE(SUM(fc.size), 0) as total_size,
 		COUNT(DISTINCT fc.id) as unique_files,
-		SUM(fc.size * (fc.reference_count - 1)) as storage_saved
+		COALESCE(SUM(fc.size * (fc.reference_count - 1)), 0) as storage_saved
 		FROM user_files uf
 		JOIN file_contents fc ON uf.file_content_id = fc.id`
-	
+
 	var stats models.FileStats
 	var totalSize, storageSaved int64
-	err := r.db.QueryRow(query).Scan(&stats.TotalFiles, &totalSize, 
+	err := r.db.QueryRow(query).Scan(&stats.TotalFiles, &totalSize,
 		&stats.UniqueFiles, &storageSaved)
 	if err != nil {
 		return nil, err
 	}
-	
+
 	stats.TotalSize = totalSize
 	stats.StorageSaved = storageSaved
+
+	// Avoid division by zero
 	if totalSize > 0 {
 		stats.DeduplicationRate = float64(storageSaved) / float64(totalSize) * 100
 		stats.StorageSavedPercent = stats.DeduplicationRate
+	} else {
+		stats.DeduplicationRate = 0
+		stats.StorageSavedPercent = 0
 	}
-	
+
 	return &stats, nil
 }
 
 func (r *AdminRepository) GetSystemStats() (*models.SystemStats, error) {
-	userStats, err := r.GetUserStats()
+	var stats models.SystemStats
+	stats.LastUpdated = time.Now()
+
+	// --- User Stats ---
+	userQuery := `
+        SELECT 
+            COUNT(*) AS total_users,
+            COUNT(*) FILTER (WHERE is_active = true) AS active_users,
+            COUNT(*) FILTER (WHERE role = 'admin') AS admin_users
+        FROM users`
+	err := r.db.QueryRow(userQuery).Scan(&stats.Users.TotalUsers, &stats.Users.ActiveUsers, &stats.Users.AdminUsers)
 	if err != nil {
 		return nil, err
 	}
-	
-	fileStats, err := r.GetFileStats()
+	stats.Users.InactiveUsers = stats.Users.TotalUsers - stats.Users.ActiveUsers
+	stats.Users.RegularUsers = stats.Users.TotalUsers - stats.Users.AdminUsers
+
+	// --- File & Storage Stats ---
+	fileQuery := `
+        SELECT 
+            COUNT(uf.id) as total_files, 
+            COUNT(DISTINCT uf.file_content_id) as unique_files,
+            COALESCE(SUM(fc.size), 0) as total_original_size,
+            COALESCE(AVG(fc.size), 0) as average_file_size
+        FROM user_files uf
+        JOIN file_contents fc ON uf.file_content_id = fc.id`
+	var totalOriginalSize sql.NullInt64
+	var averageFileSize sql.NullFloat64 // <-- Use NullFloat64 to handle decimals and NULLs
+
+	err = r.db.QueryRow(fileQuery).Scan(
+		&stats.Files.TotalFiles,
+		&stats.Files.UniqueFiles,
+		&totalOriginalSize,
+		&averageFileSize, // <-- Scan into the NullFloat64
+	)
 	if err != nil {
 		return nil, err
 	}
-	
-	storageStats := models.StorageStats{
-		TotalStorageUsed:  fileStats.TotalSize - fileStats.StorageSaved,
-		TotalStorageSaved: fileStats.StorageSaved,
-		DeduplicationRate: fileStats.DeduplicationRate,
+
+	// Assign the values, checking if they were NULL
+	if totalOriginalSize.Valid {
+		stats.Files.TotalSize = totalOriginalSize.Int64
 	}
-	
-	// Get average and largest file sizes
-	var avgSize, maxSize int64
-	query := `SELECT AVG(size), MAX(size) FROM file_contents`
-	r.db.QueryRow(query).Scan(&avgSize, &maxSize)
-	storageStats.AverageFileSize = avgSize
-	storageStats.LargestFile = maxSize
-	
-	return &models.SystemStats{
-		Users:       *userStats,
-		Files:       *fileStats,
-		Storage:     storageStats,
-		Performance: models.PerformanceStats{}, // Placeholder
-		LastUpdated: time.Now(),
-	}, nil
+	if averageFileSize.Valid {
+		stats.Storage.AverageFileSize = averageFileSize.Float64
+	}
+
+	// Deduplication and savings calculations
+	storageUsedQuery := `SELECT COALESCE(SUM(size), 0) FROM file_contents`
+	err = r.db.QueryRow(storageUsedQuery).Scan(&stats.Storage.TotalStorageUsed)
+	if err != nil {
+		return nil, err
+	}
+
+	stats.Storage.TotalStorageSaved = stats.Files.TotalSize - stats.Storage.TotalStorageUsed
+	if stats.Files.TotalSize > 0 {
+		percentage := (float64(stats.Storage.TotalStorageSaved) / float64(stats.Files.TotalSize)) * 100
+		stats.Files.StorageSavedPercent = percentage
+		// stats.Files.StorageSavedPercent = (float64(stats.Storage.TotalStorageSaved) / float64(stats.Files.TotalSize)) * 100
+		stats.Storage.DeduplicationRate = percentage
+	}
+
+	return &stats, nil
 }
 
 // Quota Management
@@ -283,7 +321,7 @@ func (r *AdminRepository) GetUserQuota(userID uuid.UUID) (int64, int64, error) {
 func (r *AdminRepository) createUserProfile(userID uuid.UUID) error {
 	query := `INSERT INTO user_profiles (user_id, full_name, storage_stats, settings) 
 			  VALUES ($1, $2, $3, $4)`
-	_, err := r.db.Exec(query, userID, "", 
+	_, err := r.db.Exec(query, userID, "",
 		`{"total_used": 0, "original_size": 0, "savings": 0, "savings_percentage": 0}`,
 		`{"notifications": true, "theme": "light"}`)
 	return err
