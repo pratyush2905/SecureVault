@@ -8,54 +8,84 @@ import StorageIcon from "@mui/icons-material/Storage";
 import SpeedIcon from "@mui/icons-material/Speed";
 import { formatFileSize } from "../../utils/formatSize";
 
-const StatCard = ({
-  title,
-  value,
-  icon,
-}: {
+/** Props interface for StatCard component */
+interface StatCardProps {
   title: string;
   value: string | number;
   icon: React.ReactNode;
-}) => (
+}
+
+/** System statistics data structure from API */
+interface SystemStats {
+  users?: {
+    total_users: number;
+    active_users: number;
+    admin_users: number;
+    regular_users: number;
+  };
+  files?: {
+    total_files: number;
+    unique_files: number;
+  };
+  storage?: {
+    total_storage_used: number;
+    total_storage_saved: number;
+    deduplication_rate: number;
+    average_file_size: number;
+  };
+}
+
+/**
+ * Reusable card component for displaying individual statistics
+ * Responsive design with icon and value display
+ */
+const StatCard: React.FC<StatCardProps> = ({ title, value, icon }) => (
   <Card sx={{ display: "flex", alignItems: "center", p: 2, height: "100%", minHeight: 120 }}>
     <Box sx={{ mr: 2, display: { xs: 'none', sm: 'block' } }}>{icon}</Box>
     <Box sx={{ flexGrow: 1 }}>
       <Typography color="text.secondary" noWrap variant="body2">
         {title}
       </Typography>
-      <Typography variant="h5" component="div" fontWeight="bold" sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' } }}>
+      <Typography variant="h5" component="div" fontWeight="bold" 
+                  sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' } }}>
         {value}
       </Typography>
     </Box>
   </Card>
 );
 
+/**
+ * Format deduplication rate for display with appropriate precision
+ */
+const formatDeduplicationRate = (rate: number): string => {
+  if (rate === 0) return "0%";
+  if (rate < 0.01) return "< 0.01%";
+  if (rate < 1) return `${rate.toFixed(2)}%`;
+  return `${Math.round(rate)}%`;
+};
+
+/**
+ * Admin Dashboard Page displaying system-wide statistics and metrics
+ * Uses React Query for data fetching with loading and error states
+ */
 const AdminDashboardPage: React.FC = () => {
-  const {
-    data: stats,
-    isLoading,
-    isError,
-    error,
-  } = useQuery({
+  const { data: stats, isLoading, isError, error } = useQuery({
     queryKey: ["systemStats"],
     queryFn: getSystemStats,
     retry: 2,
     refetchOnWindowFocus: false,
   });
 
+  // Show loading indicator while fetching data
   if (isLoading) {
     return (
-      <Box
-        display="flex"
-        justifyContent="center"
-        alignItems="center"
-        height="50vh"
-      >
+      <Box display="flex" justifyContent="center" alignItems="center" height="50vh">
         <CircularProgress />
       </Box>
     );
   }
 
+  // Show error message if data fetching fails
   if (isError) {
     return (
       <Alert severity="error" sx={{ mt: 2 }}>
@@ -64,6 +94,7 @@ const AdminDashboardPage: React.FC = () => {
     );
   }
 
+  // Default values for undefined stats to prevent runtime errors
   const userStats = stats?.users || {
     total_users: 0,
     active_users: 0,
@@ -85,12 +116,15 @@ const AdminDashboardPage: React.FC = () => {
 
   return (
     <Box mt={-10}>
-      <Typography variant="h4" gutterBottom sx={{ fontSize: { xs: '1.75rem', sm: '2.125rem' } }}>
+      <Typography variant="h4" gutterBottom 
+                  sx={{ fontSize: { xs: '1.75rem', sm: '2.125rem' } }}>
         System Statistics
       </Typography>
 
+      {/* Responsive grid layout for statistic cards */}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
-        {/* User Stats */}
+        
+        {/* User Statistics Section */}
         <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Total Users"
@@ -120,7 +154,7 @@ const AdminDashboardPage: React.FC = () => {
           />
         </Box>
 
-        {/* File & Storage Stats */}
+        {/* File Statistics Section */}
         <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Total Files"
@@ -135,6 +169,8 @@ const AdminDashboardPage: React.FC = () => {
             icon={<FolderIcon fontSize="large" color="info" />}
           />
         </Box>
+
+        {/* Storage Statistics Section */}
         <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Storage Used"
@@ -150,19 +186,11 @@ const AdminDashboardPage: React.FC = () => {
           />
         </Box>
 
-        {/* Performance & Other Stats */}
+        {/* Performance Metrics Section */}
         <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Deduplication"
-            value={
-              storageStats.deduplication_rate === 0
-                ? "0%"
-                : storageStats.deduplication_rate < 0.01
-                ? "< 0.01%"
-                : storageStats.deduplication_rate < 1
-                ? `${storageStats.deduplication_rate.toFixed(2)}%`
-                : `${Math.round(storageStats.deduplication_rate)}%`
-            }
+            value={formatDeduplicationRate(storageStats.deduplication_rate)}
             icon={<SpeedIcon fontSize="large" color="error" />}
           />
         </Box>

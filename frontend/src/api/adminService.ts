@@ -1,10 +1,13 @@
-// adminService.ts
-import axios from 'axios';
-import type { AxiosResponse } from 'axios';
-import axiosInstance from './axiosInstance';
-const API_BASE_URL = 'http://localhost:8084/api/admin';
-// const adminApi = axiosInstance;
+import axios, { type AxiosResponse } from 'axios';
 
+/**
+ * Base URL for the admin API.
+ */
+const API_BASE_URL = 'http://localhost:8084/api/admin';
+
+/**
+ * System-wide statistics.
+ */
 export interface SystemStats {
   users: {
     total_users: number;
@@ -28,6 +31,9 @@ export interface SystemStats {
   last_updated: string;
 }
 
+/**
+ * Represents a user in the admin panel.
+ */
 export interface AdminUser {
   id: string;
   email: string;
@@ -38,6 +44,9 @@ export interface AdminUser {
   is_active: boolean;
 }
 
+/**
+ * Represents a file stored in the system.
+ */
 export interface FileInfo {
   id: string;
   user_id: string;
@@ -51,6 +60,9 @@ export interface FileInfo {
   reference_count: number;
 }
 
+/**
+ * Generic paginated response type.
+ */
 export interface PaginatedResponse<T> {
   data: T[];
   total: number;
@@ -59,17 +71,22 @@ export interface PaginatedResponse<T> {
   total_pages: number;
 }
 
+/**
+ * Generic API response wrapper.
+ */
 export interface AdminResponse<T = any> {
   success: boolean;
   message: string;
   data?: T;
 }
 
+/**
+ * Axios instance preconfigured with admin API base URL and token interceptor.
+ */
 const adminApi = axios.create({
-  baseURL: 'http://localhost:8084/api/admin',
+  baseURL: API_BASE_URL,
 });
 
-// Add the auth token to every request automatically
 adminApi.interceptors.request.use((config) => {
   const token = localStorage.getItem('token');
   if (token) {
@@ -80,76 +97,109 @@ adminApi.interceptors.request.use((config) => {
 
 adminApi.interceptors.response.use(
   (response: AxiosResponse<AdminResponse>) => {
-    // If the backend indicates an error (e.g., validation failure)
     if (response.data && response.data.success === false) {
       return Promise.reject(new Error(response.data.message || 'An API error occurred'));
     }
-    
-    // For successful responses that have a 'data' property, just return that property
+
     if (response.data && response.data.data !== undefined) {
       return response.data.data;
     }
 
-    // For responses like PUT/DELETE that might not have a 'data' field, return the whole response data
     return response.data;
   },
-  // This function runs for any failed response (status code not 2xx)
-  (error) => {
-    // You can add more robust error handling here if needed
-    return Promise.reject(error);
-  }
+  (error) => Promise.reject(error)
 );
 
-
-
-// System Statistics - No try/catch, no cache-busting
+/**
+ * Fetches system statistics.
+ * @returns {Promise<SystemStats>} System-wide statistics
+ */
 export const getSystemStats = (): Promise<SystemStats> => {
   return adminApi.get('/stats');
 };
 
-
-// Get All Users
+/**
+ * Fetch paginated list of users.
+ * @param {number} page - Page number (default: 1)
+ * @param {number} pageSize - Number of users per page (default: 20)
+ * @returns {Promise<PaginatedResponse<AdminUser>>} Paginated users
+ */
 export const getUsers = (page = 1, pageSize = 20): Promise<PaginatedResponse<AdminUser>> => {
-  // Use the 'params' object for cleaner query parameters
   return adminApi.get('/users', { params: { page, page_size: pageSize } });
 };
 
-// Get User by ID
+/**
+ * Fetch a single user by ID.
+ * @param {string} userId - User ID
+ * @returns {Promise<AdminUser>} User details
+ */
 export const getUser = (userId: string): Promise<AdminUser> => {
   return adminApi.get(`/users/${userId}`);
 };
 
-// Create User
-export const createUser = (userData: { email: string; password: string; name: string; role: string; }): Promise<AdminUser> => {
+/**
+ * Create a new user.
+ * @param {{ email: string; password: string; name: string; role: string }} userData - User data
+ * @returns {Promise<AdminUser>} Created user
+ */
+export const createUser = (userData: { email: string; password: string; name: string; role: string }): Promise<AdminUser> => {
   return adminApi.post('/users', userData);
 };
 
-// Update User
-export const updateUser = (userId: string, userData: Partial<{ name: string; role: string; is_active: boolean; }>): Promise<void> => {
+/**
+ * Update an existing user.
+ * @param {string} userId - User ID
+ * @param {Partial<{ name: string; role: string; is_active: boolean }>} userData - Fields to update
+ * @returns {Promise<void>}
+ */
+export const updateUser = (userId: string, userData: Partial<{ name: string; role: string; is_active: boolean }>): Promise<void> => {
   return adminApi.put(`/users/${userId}`, userData);
 };
 
-// Delete User
+/**
+ * Delete a user by ID.
+ * @param {string} userId - User ID
+ * @returns {Promise<void>}
+ */
 export const deleteUser = (userId: string): Promise<void> => {
   return adminApi.delete(`/users/${userId}`);
 };
 
-
-// Get All Files
+/**
+ * Fetch paginated list of files.
+ * @param {number} page - Page number (default: 1)
+ * @param {number} pageSize - Number of files per page (default: 20)
+ * @returns {Promise<PaginatedResponse<FileInfo>>} Paginated files
+ */
 export const getFiles = (page = 1, pageSize = 20): Promise<PaginatedResponse<FileInfo>> => {
   return adminApi.get('/files', { params: { page, page_size: pageSize } });
 };
 
-// Delete File
+/**
+ * Delete a file by ID.
+ * @param {string} fileId - File ID
+ * @param {string} reason - Reason for deletion
+ * @returns {Promise<void>}
+ */
 export const deleteFile = (fileId: string, reason: string): Promise<void> => {
   return adminApi.delete(`/files/${fileId}`, { data: { reason } });
 };
 
-export const getUserQuota = (userId: string): Promise<{ max_storage_bytes: number; used_storage_bytes: number; available_bytes: number; usage_percentage: number; }> => {
+/**
+ * Fetch a user's quota information.
+ * @param {string} userId - User ID
+ * @returns {Promise<{ max_storage_bytes: number; used_storage_bytes: number; available_bytes: number; usage_percentage: number }>} Quota info
+ */
+export const getUserQuota = (userId: string): Promise<{ max_storage_bytes: number; used_storage_bytes: number; available_bytes: number; usage_percentage: number }> => {
   return adminApi.get(`/users/${userId}/quota`);
 };
 
-// Update User Quota
+/**
+ * Update a user's storage quota.
+ * @param {string} userId - User ID
+ * @param {number} maxStorageBytes - New max storage in bytes
+ * @returns {Promise<void>}
+ */
 export const updateUserQuota = (userId: string, maxStorageBytes: number): Promise<void> => {
   return adminApi.put(`/users/${userId}/quota`, { max_storage_bytes: maxStorageBytes });
 };

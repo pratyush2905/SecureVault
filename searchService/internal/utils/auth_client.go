@@ -1,56 +1,64 @@
-// searchService/internal/utils/auth_client.go
 package utils
 
 import (
-    "encoding/json"
-    "fmt"
-    "io"
-    "net/http"
-    "strings"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
 
-    "searchService/internal/models"
+	"searchService/internal/models"
 )
 
+// AuthClient provides methods to interact with the authentication service.
 type AuthClient struct {
-    AuthServiceURL string
+	AuthServiceURL string // Base URL of the authentication service
 }
 
+// NewAuthClient creates a new AuthClient instance.
+// The provided URL is automatically trimmed to remove any trailing slash.
 func NewAuthClient(authServiceURL string) *AuthClient {
-    return &AuthClient{
-        AuthServiceURL: strings.TrimSuffix(authServiceURL, "/"),
-    }
+	return &AuthClient{
+		AuthServiceURL: strings.TrimSuffix(authServiceURL, "/"),
+	}
 }
 
-// ValidateToken calls the auth service to validate the JWT token
+// ValidateToken validates a JWT token by calling the external authentication service.
+// Returns the corresponding User if the token is valid, or an error otherwise.
 func (ac *AuthClient) ValidateToken(token string) (*models.User, error) {
-    client := &http.Client{}
-    req, err := http.NewRequest("GET", ac.AuthServiceURL+"/api/auth/validate", nil)
-    if err != nil {
-        return nil, err
-    }
+	client := &http.Client{}
 
-    req.Header.Set("Authorization", "Bearer "+token)
-    req.Header.Set("Content-Type", "application/json")
+	// Build the request to auth service
+	req, err := http.NewRequest("GET", ac.AuthServiceURL+"/api/auth/validate", nil)
+	if err != nil {
+		return nil, err
+	}
 
-    resp, err := client.Do(req)
-    if err != nil {
-        return nil, err
-    }
-    defer resp.Body.Close()
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
 
-    if resp.StatusCode != http.StatusOK {
-        return nil, fmt.Errorf("authentication failed: status %d", resp.StatusCode)
-    }
+	// Execute the HTTP request
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
 
-    body, err := io.ReadAll(resp.Body)
-    if err != nil {
-        return nil, err
-    }
+	// Check for non-200 status codes
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("authentication failed: status %d", resp.StatusCode)
+	}
 
-    var user models.User
-    if err := json.Unmarshal(body, &user); err != nil {
-        return nil, err
-    }
+	// Read and parse the response body
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
 
-    return &user, nil
+	var user models.User
+	if err := json.Unmarshal(body, &user); err != nil {
+		return nil, err
+	}
+
+	return &user, nil
 }

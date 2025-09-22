@@ -28,10 +28,16 @@ interface EnhancedSearchProps {
   setFilters: React.Dispatch<React.SetStateAction<SearchFilters>>;
   filterOptions?: FilterOptions;
   onSearch: () => void;
-  isLoading?: boolean;
   onClear: () => void;
+  isLoading?: boolean;
 }
 
+/**
+ * EnhancedSearch component
+ * - Provides a search input with optional filters
+ * - Displays active filters as removable chips
+ * - Responsive layout for mobile/tablet
+ */
 const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
   searchTerm,
   setSearchTerm,
@@ -44,15 +50,10 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
 }) => {
   const [showFilters, setShowFilters] = useState(false);
   const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
-  const isTablet = useMediaQuery(theme.breakpoints.down('md'));
-
-  const handleSearch = () => {
-    onSearch();
-  };
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") handleSearch();
+    if (e.key === "Enter") onSearch();
   };
 
   const handleRemoveFilter = (key: string) => {
@@ -69,6 +70,7 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
 
   return (
     <Paper sx={{ p: { xs: 1, sm: 2 }, mb: 3 }}>
+      {/* Search input and action buttons */}
       <Box display="flex" gap={1} alignItems="center" mb={showFilters ? 2 : 0} flexDirection={{ xs: "column", sm: "row" }}>
         <TextField
           fullWidth
@@ -83,14 +85,12 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
 
         <Box display="flex" gap={1} mt={{ xs: 1, sm: 0 }} width={{ xs: "100%", sm: "auto" }}>
           <IconButton
-            onClick={handleSearch}
+            onClick={onSearch}
             disabled={isLoading}
             sx={{
               background: "linear-gradient(45deg, #2196F3 30%, #21CBF3 90%)",
               color: "white",
-              "&:hover": {
-                background: "linear-gradient(45deg, #1976d2 30%, #1e88e5 90%)",
-              },
+              "&:hover": { background: "linear-gradient(45deg, #1976d2 30%, #1e88e5 90%)" },
               height: { xs: "48px", sm: "56px" },
               width: { xs: "48px", sm: "56px" },
               minWidth: "auto",
@@ -104,29 +104,24 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
             startIcon={<FilterIcon />}
             endIcon={showFilters ? <ExpandLessIcon /> : <ExpandMoreIcon />}
             onClick={() => setShowFilters((s) => !s)}
-            sx={{ 
-              height: { xs: "48px", sm: "56px" }, 
-              minWidth: { xs: "100px", sm: "120px" },
-              fontSize: { xs: "0.75rem", sm: "0.875rem" }
-            }}
+            sx={{ height: { xs: "48px", sm: "56px" }, minWidth: { xs: "100px", sm: "120px" }, fontSize: { xs: "0.75rem", sm: "0.875rem" } }}
             size={isMobile ? "small" : "medium"}
           >
-            {isMobile ? "Filters" : "Filters"}
+            Filters
           </Button>
-          <Button 
-            onClick={onClear} 
+
+          <Button
+            onClick={onClear}
             variant="outlined"
-            sx={{ 
-              height: { xs: "48px", sm: "56px" },
-              fontSize: { xs: "0.75rem", sm: "0.875rem" }
-            }}
+            sx={{ height: { xs: "48px", sm: "56px" }, fontSize: { xs: "0.75rem", sm: "0.875rem" } }}
             size={isMobile ? "small" : "medium"}
           >
-            {isMobile ? "Clear" : "Clear"}
+            Clear
           </Button>
         </Box>
       </Box>
 
+      {/* Collapsible filter section */}
       <Collapse in={showFilters}>
         <SearchFilter filters={filters} setFilters={setFilters} options={filterOptions} />
       </Collapse>
@@ -137,36 +132,17 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
           <Typography variant="body2" color="text.secondary" gutterBottom>
             Active filters:
           </Typography>
-
           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             {activeFilters.map(([key, value]) => {
               let label = "";
               switch (key) {
-                case "mime_type":
-                  label = `Type: ${value}`;
-                  break;
-                case "uploader":
-                  label = `Uploader: ${value}`;
-                  break;
-                case "start_date":
-                  label = `From: ${value}`;
-                  break;
-                case "end_date":
-                  label = `To: ${value}`;
-                  break;
-                default:
-                  label = `${key}: ${Array.isArray(value) ? value.join(", ") : value}`;
+                case "mime_type": label = `Type: ${value}`; break;
+                case "uploader": label = `Uploader: ${value}`; break;
+                case "start_date": label = `From: ${value}`; break;
+                case "end_date": label = `To: ${value}`; break;
+                default: label = `${key}: ${Array.isArray(value) ? value.join(", ") : value}`;
               }
-
-              return (
-                <Chip
-                  key={key}
-                  label={label}
-                  size="small"
-                  onDelete={() => handleRemoveFilter(key)}
-                  sx={{ mt: 0.5 }}
-                />
-              );
+              return <Chip key={key} label={label} size="small" onDelete={() => handleRemoveFilter(key)} sx={{ mt: 0.5 }} />;
             })}
           </Stack>
         </Box>

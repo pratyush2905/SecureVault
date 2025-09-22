@@ -1,4 +1,3 @@
-// src/context/NotificationContext.tsx
 import React, { createContext, useState, useContext, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { Snackbar, Alert, AlertTitle } from '@mui/material';
@@ -12,22 +11,26 @@ import {
   getRetryAfterTime,
 } from "../utils/errorHandler";
 
+// --- TYPE DEFINITIONS ---
 interface Notification {
   message: string;
   severity: "success" | "error" | "warning" | "info";
-  details?: any;
-  duration?: number;
+  details?: any;       // Optional additional error details
+  duration?: number;   // Optional display duration in ms
 }
 
 interface NotificationContextType {
   showNotification: (notification: Notification | string) => void;
   showError: (error: any, title?: string) => void;
 }
+// --- END OF TYPE DEFINITIONS ---
 
-const NotificationContext = createContext<NotificationContextType | undefined>(
-  undefined
-);
+const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
 
+/**
+ * Custom hook to access NotificationContext
+ * - Ensures the hook is used inside a NotificationProvider
+ */
 export const useNotifier = () => {
   const context = useContext(NotificationContext);
   if (!context) {
@@ -36,59 +39,54 @@ export const useNotifier = () => {
   return context;
 };
 
+/**
+ * NotificationProvider
+ * - Handles regular notifications (Snackbar)
+ * - Handles quota exceeded dialogs
+ * - Handles rate-limit toasts
+ */
 export const NotificationProvider = ({ children }: { children: ReactNode }) => {
-  // State for regular notifications (snackbar)
+  // --- STATE ---
   const [notification, setNotification] = useState<Notification | null>(null);
   const [open, setOpen] = useState(false);
-  
-  // State for quota exceeded dialog
-  const [quotaDetails, setQuotaDetails] = useState<any | null>(null);
-  
-  // State for rate limit toast
-  const [rateLimit, setRateLimit] = useState<{
-    open: boolean;
-    retryAfter: number;
-  }>({ open: false, retryAfter: 60 });
 
+  const [quotaDetails, setQuotaDetails] = useState<any | null>(null);
+
+  const [rateLimit, setRateLimit] = useState<{ open: boolean; retryAfter: number }>({
+    open: false,
+    retryAfter: 60,
+  });
+
+  // --- EFFECT: Listen for global rate-limit events ---
   useEffect(() => {
     const handleRateLimit = (event: CustomEvent) => {
       const { retryAfter } = event.detail;
       setRateLimit({ open: true, retryAfter: retryAfter || 60 });
     };
 
-    window.addEventListener(
-      "rate-limit-error",
-      handleRateLimit as EventListener
-    );
+    window.addEventListener("rate-limit-error", handleRateLimit as EventListener);
 
     return () => {
-      window.removeEventListener(
-        "rate-limit-error",
-        handleRateLimit as EventListener
-      );
+      window.removeEventListener("rate-limit-error", handleRateLimit as EventListener);
     };
   }, []);
 
-  const showNotification = useCallback(
-    (notificationInput: Notification | string) => {
-      if (typeof notificationInput === "string") {
-        setNotification({ 
-          message: notificationInput, 
-          severity: "info" 
-        });
-      } else {
-        setNotification(notificationInput);
-      }
-      setOpen(true);
-    },
-    []
-  );
+  // --- FUNCTION: Show a general notification ---
+  const showNotification = useCallback((notificationInput: Notification | string) => {
+    if (typeof notificationInput === "string") {
+      setNotification({ message: notificationInput, severity: "info" });
+    } else {
+      setNotification(notificationInput);
+    }
+    setOpen(true);
+  }, []);
 
+  // --- FUNCTION: Show error notifications with special handling ---
   const showError = useCallback((error: any, title: string = "Error") => {
     const message = extractErrorMessage(error);
 
-    // Special handling for rate limit errors
     if (isRateLimitError(error)) {
+      // Special handling for rate-limit errors
       const retryAfter = getRetryAfterTime(error);
       const rateLimitMessage = retryAfter
         ? `${message} Please wait ${retryAfter} seconds before trying again.`
@@ -96,8 +94,8 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
 
       setNotification({
         message: rateLimitMessage,
-        severity: "warning", // Use warning instead of error for rate limits
-        duration: 10000, // Show for longer (10 seconds)
+        severity: "warning", // warning instead of error
+        duration: 10000,     // show for 10s
       });
     } else {
       const details = extractErrorDetails(error);
@@ -112,17 +110,18 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
     setOpen(true);
   }, []);
 
+  // --- FUNCTION: Close Snackbar ---
   const handleClose = () => {
     setOpen(false);
-    // Don't clear notification immediately to avoid flash during fade-out
+    // Delay clearing to avoid flash during fade-out
     setTimeout(() => setNotification(null), 300);
   };
 
   return (
     <NotificationContext.Provider value={{ showNotification, showError }}>
       {children}
-      
-      {/* Regular notification snackbar */}
+
+      {/* --- Regular notification snackbar --- */}
       <Snackbar
         open={open && !!notification}
         autoHideDuration={notification?.duration || 6000}
@@ -136,31 +135,29 @@ export const NotificationProvider = ({ children }: { children: ReactNode }) => {
           sx={{ width: "100%", maxWidth: 400 }}
         >
           <AlertTitle>
-            {notification?.severity === "error" 
-              ? "Error" 
+            {notification?.severity === "error"
+              ? "Error"
               : notification?.severity === "warning"
                 ? "Warning"
-                : "Notification"
-            }
+                : "Notification"}
           </AlertTitle>
           {notification?.message}
           {notification?.details && (
             <div style={{ marginTop: 8, fontSize: "0.8rem", opacity: 0.8 }}>
-              <strong>Details:</strong>{" "}
-              {JSON.stringify(notification.details, null, 2)}
+              <strong>Details:</strong> {JSON.stringify(notification.details, null, 2)}
             </div>
           )}
         </Alert>
       </Snackbar>
 
-      {/* Quota exceeded dialog - FIXED PROP NAME */}
+      {/* --- Quota exceeded dialog --- */}
       <QuotaExceededDialog
         open={!!quotaDetails}
         onClose={() => setQuotaDetails(null)}
         quota={quotaDetails}
       />
 
-      {/* Rate limit toast */}
+      {/* --- Rate-limit toast --- */}
       <RateLimitToast
         open={rateLimit.open}
         retryAfter={rateLimit.retryAfter}

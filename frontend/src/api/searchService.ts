@@ -1,4 +1,10 @@
 import axiosInstance from './axiosInstance';
+
+const API_BASE = 'http://localhost:8083/api/search';
+
+/**
+ * Represents a file in the search index
+ */
 export interface FileDocument {
   id: string;
   user_id: string;
@@ -6,35 +12,16 @@ export interface FileDocument {
   original_name: string;
   mime_type: string;
   size: number;
-  uploaded_at: string; // Dates are typically strings in JSON (ISO 8601 format)
+  uploaded_at: string; // ISO 8601 string
   is_public: boolean;
   uploader_name?: string;
   tags?: string[];
   content?: string;
 }
 
-export interface SearchParams {
-  q?: string;
-  type?: string;
-  uploader?: string;
-  page?: number;
-}
-
-export interface SearchResponse {
-  results: FileDocument[];
-  total: number;
-  page: number;
-  page_size: number;
-  total_pages: number;
-  took_ms: number;
-}
-
-export interface FilterOptions {
-  mime_types: string[];
-  uploaders: string[];
-  size_ranges: string[];
-}
-
+/**
+ * Filters for searching files
+ */
 export interface SearchFilters {
   query?: string;
   mime_type?: string;
@@ -46,13 +33,38 @@ export interface SearchFilters {
   page?: number;
   tags?: string[];
 }
-const API_BASE = 'http://localhost:8083/api/search';
 
+/**
+ * Response returned by the search API
+ */
+export interface SearchResponse {
+  results: FileDocument[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  took_ms: number;
+}
 
-// Update the searchFiles function to accept all filter parameters
+/**
+ * Available filter options for the search
+ */
+export interface FilterOptions {
+  mime_types: string[];
+  uploaders: string[];
+  size_ranges: string[];
+}
+
+/**
+ * Search files using provided filters
+ * @param filters - Search criteria
+ * @returns Promise resolving to search results
+ * @throws Error if the request fails
+ */
 export const searchFiles = async (filters: SearchFilters): Promise<SearchResponse> => {
   try {
     const params: Record<string, any> = {};
+
     if (filters.query) params.q = filters.query;
     if (filters.mime_type) params.type = filters.mime_type;
     if (filters.uploader) params.uploader = filters.uploader;
@@ -70,11 +82,16 @@ export const searchFiles = async (filters: SearchFilters): Promise<SearchRespons
   }
 };
 
+/**
+ * Fetch filter options for files
+ * @returns Promise resolving to available MIME types, uploaders, and size ranges
+ * @throws Error if the request fails
+ */
 export const getFilterOptions = async (): Promise<FilterOptions> => {
-  try{
+  try {
     const { data } = await axiosInstance.get(`${API_BASE}/filters`);
-  return data;}
-  catch (error: any) {
+    return data;
+  } catch (error: any) {
     throw error;
   }
 };

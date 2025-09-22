@@ -33,24 +33,37 @@ import EditIcon from "@mui/icons-material/Edit";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { formatFileSize } from "../../utils/formatSize";
 
+/** Form data structure for editing user profile */
 type EditFormData = Partial<Pick<AdminUser, "name" | "role" | "is_active">>;
 
+/** Notification state interface */
+interface NotificationState {
+  open: boolean;
+  message: string;
+  severity: "success" | "error";
+}
+
+/**
+ * User Detail Page for admin management of individual users
+ * Provides user profile editing and quota management functionality
+ */
 const UserDetailPage: React.FC = () => {
   const { userId } = useParams<{ userId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
+  // State management for modals and forms
   const [isEditUserModalOpen, setEditUserModalOpen] = useState(false);
   const [isEditQuotaModalOpen, setEditQuotaModalOpen] = useState(false);
   const [editFormData, setEditFormData] = useState<EditFormData>({});
   const [newQuota, setNewQuota] = useState<number>(0);
-  const [notification, setNotification] = useState({
+  const [notification, setNotification] = useState<NotificationState>({
     open: false,
     message: "",
-    severity: "success" as "success" | "error",
+    severity: "success",
   });
 
-  // Fetch User Data
+  // Fetch user profile data
   const {
     data: user,
     isLoading: isUserLoading,
@@ -59,17 +72,17 @@ const UserDetailPage: React.FC = () => {
   } = useQuery({
     queryKey: ["adminUser", userId],
     queryFn: () => getUser(userId!),
-    enabled: !!userId,
+    enabled: !!userId, // Only fetch if userId is available
   });
 
-  // Fetch User Quota
+  // Fetch user quota information
   const { data: quota, isLoading: isQuotaLoading } = useQuery({
     queryKey: ["userQuota", userId],
     queryFn: () => getUserQuota(userId!),
     enabled: !!userId,
   });
 
-  // Update form data when user data is loaded
+  // Initialize form data when user or quota data is loaded
   useEffect(() => {
     if (user) {
       setEditFormData({
@@ -83,41 +96,44 @@ const UserDetailPage: React.FC = () => {
     }
   }, [user, quota]);
 
-  // Mutations
+  /** Mutation for updating user profile data */
   const updateUserMutation = useMutation({
     mutationFn: (userData: EditFormData) => updateUser(userId!, userData),
     onSuccess: () => {
-      setNotification({
-        open: true,
-        message: "User updated successfully",
-        severity: "success",
-      });
+      showNotification("User updated successfully", "success");
       queryClient.invalidateQueries({ queryKey: ["adminUser", userId] });
       queryClient.invalidateQueries({ queryKey: ["adminUsers"] });
       setEditUserModalOpen(false);
     },
-    onError: (err: Error) =>
-      setNotification({ open: true, message: err.message, severity: "error" }),
+    onError: (err: Error) => showNotification(err.message, "error"),
   });
 
+  /** Mutation for updating user storage quota */
   const updateQuotaMutation = useMutation({
     mutationFn: (maxStorageBytes: number) =>
       updateUserQuota(userId!, maxStorageBytes),
     onSuccess: () => {
-      setNotification({
-        open: true,
-        message: "Quota updated successfully",
-        severity: "success",
-      });
+      showNotification("Quota updated successfully", "success");
       queryClient.invalidateQueries({ queryKey: ["userQuota", userId] });
       setEditQuotaModalOpen(false);
     },
     onError: (err: any) => {
-      const errorMessage =
-        err.response?.data?.message || err.message || "Failed to update quota";
-      setNotification({ open: true, message: errorMessage, severity: "error" });
+      const errorMessage = err.response?.data?.message || err.message || "Failed to update quota";
+      showNotification(errorMessage, "error");
     },
   });
+
+  /** Helper function to display notifications */
+  const showNotification = (message: string, severity: "success" | "error"): void => {
+    setNotification({ open: true, message, severity });
+  };
+
+  /** Handle quota form submission with MB to bytes conversion */
+  const handleQuotaSubmit = (): void => {
+    updateQuotaMutation.mutate(newQuota * 1024 * 1024);
+  };
+
+  // Show loading state while fetching data
   if (isUserLoading || isQuotaLoading) {
     return (
       <Box display="flex" justifyContent="center" mt={5}>
@@ -126,17 +142,14 @@ const UserDetailPage: React.FC = () => {
     );
   }
 
+  // Show error state if user data fails to load
   if (isUserError) {
     return <Alert severity="error">{(userError as Error).message}</Alert>;
   }
 
-  const handleQuotaSubmit = () => {
-    // Convert MB to Bytes for the API
-    updateQuotaMutation.mutate(newQuota * 1024 * 1024);
-  };
-
   return (
     <Box>
+      {/* Navigation header */}
       <Button
         startIcon={<ArrowBackIcon />}
         onClick={() => navigate("/admin/users")}
@@ -144,12 +157,15 @@ const UserDetailPage: React.FC = () => {
       >
         Back to Users
       </Button>
+      
       <Typography variant="h4" gutterBottom>
         Manage User: {user?.name}
       </Typography>
 
+      {/* Main content layout - responsive card grid */}
       <Box display="flex" flexDirection={{ xs: "column", md: "row" }} gap={3}>
-        {/* User Details Card */}
+        
+        {/* User Profile Card */}
         <Box flex={{ md: 5 }}>
           <Card>
             <CardContent>
@@ -157,9 +173,11 @@ const UserDetailPage: React.FC = () => {
               <Typography color="text.secondary" gutterBottom>
                 ID: {user?.id}
               </Typography>
+              
               <Typography mt={2}>
                 <strong>Email:</strong> {user?.email}
               </Typography>
+              
               <Typography>
                 <strong>Role:</strong>{" "}
                 <Chip
@@ -168,6 +186,7 @@ const UserDetailPage: React.FC = () => {
                   color={user?.role === "admin" ? "secondary" : "default"}
                 />
               </Typography>
+              
               <Typography>
                 <strong>Status:</strong>{" "}
                 <Chip
@@ -176,11 +195,13 @@ const UserDetailPage: React.FC = () => {
                   color={user?.is_active ? "success" : "error"}
                 />
               </Typography>
+              
               <Typography>
                 <strong>Joined:</strong>{" "}
                 {new Date(user?.created_at || "").toLocaleString()}
               </Typography>
             </CardContent>
+            
             <CardActions>
               <Button
                 startIcon={<EditIcon />}
@@ -199,6 +220,7 @@ const UserDetailPage: React.FC = () => {
               <Typography variant="h6" gutterBottom>
                 Storage Quota
               </Typography>
+              
               {quota && (
                 <>
                   <Box display="flex" justifyContent="space-between">
@@ -209,17 +231,20 @@ const UserDetailPage: React.FC = () => {
                       Total: {formatFileSize(quota.max_storage_bytes)}
                     </Typography>
                   </Box>
+                  
                   <LinearProgress
                     variant="determinate"
                     value={quota.usage_percentage}
                     sx={{ my: 1 }}
                   />
+                  
                   <Typography variant="caption" color="text.secondary">
                     {quota.usage_percentage.toFixed(2)}% full
                   </Typography>
                 </>
               )}
             </CardContent>
+            
             <CardActions>
               <Button
                 startIcon={<EditIcon />}
@@ -232,7 +257,7 @@ const UserDetailPage: React.FC = () => {
         </Box>
       </Box>
 
-      {/* Edit User Modal */}
+      {/* Edit User Profile Modal */}
       <Dialog
         open={isEditUserModalOpen}
         onClose={() => setEditUserModalOpen(false)}
@@ -248,6 +273,7 @@ const UserDetailPage: React.FC = () => {
               setEditFormData({ ...editFormData, name: e.target.value })
             }
           />
+          
           <TextField
             margin="dense"
             label="Role"
@@ -261,6 +287,7 @@ const UserDetailPage: React.FC = () => {
             <MenuItem value="user">User</MenuItem>
             <MenuItem value="admin">Admin</MenuItem>
           </TextField>
+          
           <FormControlLabel
             control={
               <Switch
@@ -276,6 +303,7 @@ const UserDetailPage: React.FC = () => {
             label="User is Active"
           />
         </DialogContent>
+        
         <DialogActions>
           <Button onClick={() => setEditUserModalOpen(false)}>Cancel</Button>
           <Button
@@ -311,6 +339,7 @@ const UserDetailPage: React.FC = () => {
             )}`}
           />
         </DialogContent>
+        
         <DialogActions>
           <Button onClick={() => setEditQuotaModalOpen(false)}>Cancel</Button>
           <Button
@@ -326,7 +355,7 @@ const UserDetailPage: React.FC = () => {
         </DialogActions>
       </Dialog>
 
-      {/* Notification Snackbar */}
+      {/* Global notification system */}
       <Snackbar
         open={notification.open}
         autoHideDuration={6000}

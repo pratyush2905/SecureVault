@@ -13,6 +13,7 @@ import {
 } from "@mui/material";
 import { Clear as ClearIcon } from "@mui/icons-material";
 
+// --- TYPE DEFINITIONS ---
 export type FilterOptions = {
   mime_types?: string[] | null;
   uploaders?: string[] | null;
@@ -36,21 +37,32 @@ interface Props {
   setFilters: React.Dispatch<React.SetStateAction<SearchFilters>>;
   options?: FilterOptions;
 }
+// --- END OF TYPE DEFINITIONS ---
 
+/**
+ * SearchFilter Component
+ * - Displays advanced search filters for files
+ * - Includes MIME type, uploader, date range, and size range
+ * - Clear button resets all filters except search query
+ * - Fully responsive for mobile/tablet
+ */
 const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
+  // --- Handle changes to any filter field ---
   const handleFilterChange = (field: keyof SearchFilters, value: string | number | undefined) => {
     setFilters(prev => {
       const newFilters = { ...prev };
 
+      // Remove filter if value is empty or undefined
       if (value === '' || value === undefined) {
         delete newFilters[field];
       } else {
+        // Convert dates to ISO format
         if ((field === 'start_date' || field === 'end_date') && typeof value === 'string') {
           const localDate = new Date(value + 'T00:00:00');
-          
+
           if (field === 'start_date') {
             newFilters[field] = localDate.toISOString();
           } else {
@@ -61,10 +73,12 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
           newFilters[field] = value;
         }
       }
+
       return newFilters;
     });
   };
 
+  // --- Clear all filters except the search query ---
   const clearFilters = () => {
     setFilters((prev) => {
       const kept: SearchFilters = {};
@@ -85,6 +99,7 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
         mt: 1,
       }}
     >
+      {/* Header: Title + Clear Button */}
       <Box
         display="flex"
         justifyContent="space-between"
@@ -106,6 +121,7 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
         </Button>
       </Box>
 
+      {/* --- Filter Fields --- */}
       <Box
         sx={{
           display: "flex",
@@ -122,17 +138,11 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
               labelId="mime-type-label"
               label="MIME Type"
               value={filters.mime_type ?? ""}
-              onChange={(e) =>
-                handleFilterChange("mime_type", e.target.value as string)
-              }
+              onChange={(e) => handleFilterChange("mime_type", e.target.value as string)}
             >
-              <MenuItem value="">
-                <em>All Types</em>
-              </MenuItem>
+              <MenuItem value=""><em>All Types</em></MenuItem>
               {(options?.mime_types ?? []).map((type) => (
-                <MenuItem key={type} value={type}>
-                  {type}
-                </MenuItem>
+                <MenuItem key={type} value={type}>{type}</MenuItem>
               ))}
             </Select>
           </FormControl>
@@ -146,17 +156,11 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
               labelId="uploader-label"
               label="Uploader"
               value={filters.uploader ?? ""}
-              onChange={(e) =>
-                handleFilterChange("uploader", e.target.value as string)
-              }
+              onChange={(e) => handleFilterChange("uploader", e.target.value as string)}
             >
-              <MenuItem value="">
-                <em>All Uploaders</em>
-              </MenuItem>
+              <MenuItem value=""><em>All Uploaders</em></MenuItem>
               {(options?.uploaders ?? []).map((uploader) => (
-                <MenuItem key={uploader} value={uploader}>
-                  {uploader}
-                </MenuItem>
+                <MenuItem key={uploader} value={uploader}>{uploader}</MenuItem>
               ))}
             </Select>
           </FormControl>
@@ -194,12 +198,7 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
             label="Min Size (bytes)"
             type="number"
             value={filters.min_size ?? ""}
-            onChange={(e) =>
-              handleFilterChange(
-                "min_size",
-                e.target.value ? Number(e.target.value) : undefined
-              )
-            }
+            onChange={(e) => handleFilterChange("min_size", e.target.value ? Number(e.target.value) : undefined)}
             size={isMobile ? "small" : "medium"}
           />
         </Box>
@@ -210,12 +209,7 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
             label="Max Size (bytes)"
             type="number"
             value={filters.max_size ?? ""}
-            onChange={(e) =>
-              handleFilterChange(
-                "max_size",
-                e.target.value ? Number(e.target.value) : undefined
-              )
-            }
+            onChange={(e) => handleFilterChange("max_size", e.target.value ? Number(e.target.value) : undefined)}
             size={isMobile ? "small" : "medium"}
           />
         </Box>

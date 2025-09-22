@@ -1,3 +1,4 @@
+// Package utils provides utility functions and types for service health monitoring.
 package utils
 
 import (
@@ -11,44 +12,47 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// HealthStatus represents the health state of a service component.
 type HealthStatus string
 
 const (
-	Healthy   HealthStatus = "healthy"
-	Unhealthy HealthStatus = "unhealthy"
-	Degraded  HealthStatus = "degraded"
+	Healthy   HealthStatus = "healthy"   // Service/component is operating normally
+	Unhealthy HealthStatus = "unhealthy" // Service/component is down or unavailable
+	Degraded  HealthStatus = "degraded"  // Service/component is partially degraded
 )
 
+// HealthCheck represents the overall health status of a service and its dependencies.
 type HealthCheck struct {
-	Service     string                 `json:"service"`
-	Status      HealthStatus           `json:"status"`
-	Timestamp   time.Time              `json:"timestamp"`
-	Version     string                 `json:"version"`
-	Uptime      string                 `json:"uptime"`
-	Checks      map[string]CheckResult `json:"checks"`
-	Environment string                 `json:"environment"`
+	Service     string                 `json:"service"`     // Name of the service
+	Status      HealthStatus           `json:"status"`      // Overall status
+	Timestamp   time.Time              `json:"timestamp"`   // Time of the health check
+	Version     string                 `json:"version"`     // Service version
+	Uptime      string                 `json:"uptime"`      // Service uptime
+	Checks      map[string]CheckResult `json:"checks"`      // Detailed checks for dependencies
+	Environment string                 `json:"environment"` // Current environment (e.g., dev, prod)
 }
 
+// CheckResult represents the health check result of a single dependency or component.
 type CheckResult struct {
-	Status    HealthStatus `json:"status"`
-	Message   string       `json:"message,omitempty"`
-	Duration  string       `json:"duration,omitempty"`
-	Timestamp time.Time    `json:"timestamp"`
+	Status    HealthStatus `json:"status"`              // Component status
+	Message   string       `json:"message,omitempty"`   // Optional description of the check
+	Duration  string       `json:"duration,omitempty"`  // Time taken for the check
+	Timestamp time.Time    `json:"timestamp"`           // Time when check was performed
 }
 
+// HealthChecker performs health checks for the service and its dependencies.
 type HealthChecker struct {
-	service   string
-	version   string
-	startTime time.Time
-	db        *pgxpool.Pool
-	searchURL string
-	authURL   string
+	service   string        // Name of the service
+	version   string        // Service version
+	startTime time.Time     // Time when the service started
+	db        *pgxpool.Pool // Database connection pool
+	searchURL string        // URL of the search service
+	authURL   string        // URL of the authentication service
 }
 
-var (
-	healthChecker *HealthChecker
-)
+var healthChecker *HealthChecker
 
+// InitHealthChecker initializes the global health checker with service info and dependencies.
 func InitHealthChecker(service, version string, db *pgxpool.Pool, searchURL, authURL string) {
 	healthChecker = &HealthChecker{
 		service:   service,
@@ -60,6 +64,7 @@ func InitHealthChecker(service, version string, db *pgxpool.Pool, searchURL, aut
 	}
 }
 
+// GetHealthStatus returns the current health check of the service and its dependencies.
 func GetHealthStatus() *HealthCheck {
 	if healthChecker == nil {
 		return &HealthCheck{
@@ -76,32 +81,25 @@ func GetHealthStatus() *HealthCheck {
 	checks := make(map[string]CheckResult)
 	overallStatus := Healthy
 
-	// Database check
+	// Perform individual checks
 	dbCheck := checkDatabase()
 	checks["database"] = dbCheck
 	if dbCheck.Status != Healthy {
 		overallStatus = Unhealthy
 	}
 
-	// Search service check
 	searchCheck := checkSearchService()
 	checks["search_service"] = searchCheck
-	if searchCheck.Status != Healthy {
-		if overallStatus == Healthy {
-			overallStatus = Degraded
-		}
+	if searchCheck.Status != Healthy && overallStatus == Healthy {
+		overallStatus = Degraded
 	}
 
-	// Auth service check
 	authCheck := checkAuthService()
 	checks["auth_service"] = authCheck
-	if authCheck.Status != Healthy {
-		if overallStatus == Healthy {
-			overallStatus = Degraded
-		}
+	if authCheck.Status != Healthy && overallStatus == Healthy {
+		overallStatus = Degraded
 	}
 
-	// Storage check
 	storageCheck := checkStorage()
 	checks["storage"] = storageCheck
 	if storageCheck.Status != Healthy {
@@ -119,9 +117,9 @@ func GetHealthStatus() *HealthCheck {
 	}
 }
 
+// checkDatabase verifies the database connection and returns the result.
 func checkDatabase() CheckResult {
 	start := time.Now()
-
 	if healthChecker.db == nil {
 		return CheckResult{
 			Status:    Unhealthy,
@@ -152,9 +150,9 @@ func checkDatabase() CheckResult {
 	}
 }
 
+// checkSearchService verifies the search service is reachable and healthy.
 func checkSearchService() CheckResult {
 	start := time.Now()
-
 	if healthChecker.searchURL == "" {
 		return CheckResult{
 			Status:    Unhealthy,
@@ -166,7 +164,6 @@ func checkSearchService() CheckResult {
 	client := &http.Client{Timeout: 5 * time.Second}
 	resp, err := client.Get(healthChecker.searchURL + "/api/health")
 	duration := time.Since(start)
-
 	if err != nil {
 		return CheckResult{
 			Status:    Unhealthy,
@@ -194,9 +191,9 @@ func checkSearchService() CheckResult {
 	}
 }
 
+// checkAuthService verifies the authentication service is reachable and healthy.
 func checkAuthService() CheckResult {
 	start := time.Now()
-
 	if healthChecker.authURL == "" {
 		return CheckResult{
 			Status:    Unhealthy,
@@ -208,7 +205,6 @@ func checkAuthService() CheckResult {
 	client := &http.Client{Timeout: 5 * time.Second}
 	resp, err := client.Get(healthChecker.authURL + "/api/health")
 	duration := time.Since(start)
-
 	if err != nil {
 		return CheckResult{
 			Status:    Unhealthy,
@@ -236,18 +232,16 @@ func checkAuthService() CheckResult {
 	}
 }
 
+// checkStorage verifies that the local storage directory exists and is writable.
 func checkStorage() CheckResult {
 	start := time.Now()
-
 	storagePath := os.Getenv("STORAGE_PATH")
 	if storagePath == "" {
 		storagePath = "./uploads"
 	}
 
-	// Check if storage directory exists and is writable
 	err := os.MkdirAll(storagePath, 0755)
 	duration := time.Since(start)
-
 	if err != nil {
 		return CheckResult{
 			Status:    Unhealthy,
@@ -257,7 +251,6 @@ func checkStorage() CheckResult {
 		}
 	}
 
-	// Test write permissions
 	testFile := fmt.Sprintf("%s/.health_check_%d", storagePath, time.Now().Unix())
 	err = os.WriteFile(testFile, []byte("health check"), 0644)
 	if err != nil {
@@ -268,8 +261,6 @@ func checkStorage() CheckResult {
 			Timestamp: time.Now(),
 		}
 	}
-
-	// Clean up test file
 	os.Remove(testFile)
 
 	return CheckResult{
@@ -280,6 +271,7 @@ func checkStorage() CheckResult {
 	}
 }
 
+// getEnvironment returns the current environment or defaults to "development".
 func getEnvironment() string {
 	env := os.Getenv("ENVIRONMENT")
 	if env == "" {
@@ -288,16 +280,14 @@ func getEnvironment() string {
 	return env
 }
 
+// HealthHandler is an HTTP handler that returns the service's current health check as JSON.
 func HealthHandler(w http.ResponseWriter, r *http.Request) {
 	health := GetHealthStatus()
 
 	w.Header().Set("Content-Type", "application/json")
-
 	statusCode := http.StatusOK
 	if health.Status == Unhealthy {
 		statusCode = http.StatusServiceUnavailable
-	} else if health.Status == Degraded {
-		statusCode = http.StatusOK // Still operational but with issues
 	}
 
 	w.WriteHeader(statusCode)

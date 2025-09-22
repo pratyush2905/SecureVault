@@ -1,4 +1,4 @@
-// internal/database/database.go
+// Package database provides helpers for connecting to PostgreSQL.
 package database
 
 import (
@@ -10,23 +10,22 @@ import (
 	_ "github.com/lib/pq"
 )
 
+// NewDB initializes and returns a PostgreSQL DB connection using env vars.
 func NewDB() (*sql.DB, error) {
-	// Load .env file if it exists
+	// Load .env if present
 	if err := godotenv.Load(); err != nil {
 		log.Println("No .env file found")
 	}
 
-	// Use DATABASE_URL if available, otherwise fall back to individual components
+	// Use DATABASE_URL if set, else build from components
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
-		// Fall back to individual components
 		host := getEnv("DB_HOST", "localhost")
 		port := getEnv("DB_PORT", "5432")
 		user := getEnv("DB_USER", "postgres")
 		password := os.Getenv("DB_PASSWORD")
 		dbname := getEnv("DB_NAME", "file_service")
 
-		// Build connection string
 		databaseURL = "user=" + user + " dbname=" + dbname + " host=" + host + " port=" + port + " sslmode=disable"
 		if password != "" {
 			databaseURL = "user=" + user + " password=" + password + " dbname=" + dbname + " host=" + host + " port=" + port + " sslmode=disable"
@@ -48,6 +47,7 @@ func NewDB() (*sql.DB, error) {
 	return db, nil
 }
 
+// getEnv returns the env var value or a default if not set.
 func getEnv(key, defaultValue string) string {
 	value := os.Getenv(key)
 	if value == "" {

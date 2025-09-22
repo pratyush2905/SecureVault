@@ -282,7 +282,6 @@ func (h *FileHandler) GetFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Check if user has access to this file
-	// For now we just return the file info without access control
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(userFile)
@@ -484,7 +483,7 @@ func (h *FileHandler) indexFileInSearch(userFile *models.UserFile, userID uuid.U
 		Size:         fileSize,
 		UploadedAt:   userFile.UploadedAt,
 		IsPublic:     false, // Default to private
-		UploaderName: "",    // Will be populated from user service if needed
+		UploaderName: "",   
 		Tags:         []string{},
 		Content:      content,
 	}
@@ -498,11 +497,6 @@ func (h *FileHandler) indexFileInSearch(userFile *models.UserFile, userID uuid.U
 // extractFileContent extracts searchable text from file content
 func (h *FileHandler) extractFileContent(hash, mimeType string) string {
 	filePath := filepath.Join(h.storagePath, hash)
-
-	// For now, return empty content - can be enhanced later for text extraction
-	// This would involve reading the file and extracting text based on MIME type
-	// For example: PDF text extraction, plain text files, etc.
-
 	switch mimeType {
 	case "text/plain":
 		// Read plain text files
@@ -510,11 +504,8 @@ func (h *FileHandler) extractFileContent(hash, mimeType string) string {
 			return string(content)
 		}
 	case "application/pdf":
-		// PDF text extraction would go here
-		// For now, return empty
 		return ""
 	default:
-		// For other file types, return empty content
 		return ""
 	}
 

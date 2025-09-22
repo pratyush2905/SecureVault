@@ -15,25 +15,28 @@ import (
 )
 
 func main() {
-	if err := godotenv.Load(); err != nil {
-		log.Println("No .env file found")
-	}
+	// Load environment variables
+	_ = godotenv.Load()
 
+	// Initialize database
 	db, err := database.NewDB()
 	if err != nil {
 		log.Fatal("Failed to connect to database:", err)
 	}
 	defer db.Close()
 
-	authServiceURL := os.Getenv("AUTH_SERVICE_URL")
-	if authServiceURL == "" {
-		authServiceURL = "http://localhost:8081"
+	// Auth client
+	authURL := os.Getenv("AUTH_SERVICE_URL")
+	if authURL == "" {
+		authURL = "http://localhost:8081"
 	}
-	authClient := utils.NewAuthClient(authServiceURL)
+	authClient := utils.NewAuthClient(authURL)
 
+	// Repositories and handlers
 	userRepo := database.NewUserRepository(db)
 	userHandler := handler.NewUserHandler(userRepo)
 
+	// Initialize Gin router with CORS
 	r := gin.Default()
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     []string{"http://localhost:5173"},
@@ -43,37 +46,26 @@ func main() {
 		MaxAge:           12 * time.Hour,
 	}))
 
+	// INTERNAL routes (service-to-service)
+	internal := r.Group("/internal/users")
+	internal.POST("/profile", userHandler.CreateUserProfileInternal)
+	internal.GET("/batch", userHandler.GetUsersBatch)
 
-	// Group for INTERNAL, service-to-service routes
-	internal := r.Group("/internal")
-	{
-		userGroup := internal.Group("/users")
-		// Handles POST /internal/users/profile
-		userGroup.POST("/profile", userHandler.CreateUserProfileInternal)
-		// Handles GET /internal/users/batch
-		userGroup.GET("/batch", userHandler.GetUsersBatch)
-	}
+	// API routes (frontend-facing, auth required)
+	api := r.Group("/api/users")
+	api.Use(middleware.AuthMiddleware(authClient))
+	api.GET("/profile", userHandler.GetProfile)
+	api.PUT("/profile", userHandler.UpdateProfile)
+	api.GET("/quota", userHandler.GetQuota)
+	api.GET("/quota/validate", userHandler.ValidateQuota)
+	api.GET("/stats", userHandler.GetStorageStats)
+	api.PUT("/settings", userHandler.UpdateSettings)
 
-	// Group for API, frontend-facing routes
-	api := r.Group("/api")
-	{
-		userGroup := api.Group("/users")
-		userGroup.Use(middleware.AuthMiddleware(authClient))
-		{
-			userGroup.GET("/profile", userHandler.GetProfile)
-			userGroup.PUT("/profile", userHandler.UpdateProfile)
-			userGroup.GET("/quota", userHandler.GetQuota)
-			userGroup.GET("/quota/validate", userHandler.ValidateQuota)
-			userGroup.GET("/stats", userHandler.GetStorageStats)
-			userGroup.PUT("/settings", userHandler.UpdateSettings)
-		}
-	}
-
+	// Start server
 	port := os.Getenv("SERVER_PORT")
 	if port == "" {
 		port = "8082"
 	}
-
 	log.Printf("User service running on port %s", port)
 	if err := r.Run(":" + port); err != nil {
 		log.Fatal("Failed to start server:", err)

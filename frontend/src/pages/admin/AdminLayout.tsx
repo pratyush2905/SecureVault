@@ -10,38 +10,53 @@ import FolderIcon from '@mui/icons-material/Folder';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import MenuIcon from '@mui/icons-material/Menu';
 
-const drawerWidth = 240;
-const mobileDrawerWidth = 280;
+/** Width constants for responsive drawer layout */
+const DRAWER_WIDTH = 240;
+const MOBILE_DRAWER_WIDTH = 280;
 
+/** Navigation item configuration */
+interface NavItem {
+  text: string;
+  icon: React.ReactElement;
+  path: string;
+}
+
+/**
+ * AdminLayout component providing responsive navigation structure for admin panel
+ * Features mobile-friendly drawer with toggle and active route highlighting
+ */
 const AdminLayout: React.FC = () => {
   const location = useLocation();
   const isMobile = useMediaQuery((theme: Theme) => theme.breakpoints.down('md'));
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
-  const navItems = [
+  /** Navigation configuration for admin panel sections */
+  const navItems: NavItem[] = [
     { text: 'Dashboard', icon: <DashboardIcon />, path: '/admin' },
     { text: 'Users', icon: <PeopleIcon />, path: '/admin/users' },
     { text: 'Files', icon: <FolderIcon />, path: '/admin/files' },
   ];
 
-  const handleDrawerToggle = () => {
+  /** Toggle mobile drawer visibility */
+  const handleDrawerToggle = (): void => {
     setMobileOpen(!mobileOpen);
   };
 
+  /** Render navigation drawer content with active route highlighting */
   const drawer = (
     <Box>
       <Toolbar>
         <Typography variant="h6">Secure Vault</Typography>
+        {/* Show back button in mobile view to close drawer */}
         {isMobile && (
-          <IconButton
-            onClick={handleDrawerToggle}
-            sx={{ ml: 'auto' }}
-          >
+          <IconButton onClick={handleDrawerToggle} sx={{ ml: 'auto' }}>
             <ArrowBackIcon />
           </IconButton>
         )}
       </Toolbar>
+      
       <List>
+        {/* Map navigation items with active state detection */}
         {navItems.map((item) => {
           const isActive = location.pathname === item.path || 
                           (item.path !== '/admin' && location.pathname.startsWith(item.path));
@@ -54,9 +69,7 @@ const AdminLayout: React.FC = () => {
                 onClick={() => isMobile && setMobileOpen(false)}
                 sx={{
                   backgroundColor: isActive ? 'action.selected' : 'transparent',
-                  '&:hover': {
-                    backgroundColor: 'action.hover',
-                  },
+                  '&:hover': { backgroundColor: 'action.hover' },
                 }}
               >
                 <ListItemIcon>{item.icon}</ListItemIcon>
@@ -65,8 +78,14 @@ const AdminLayout: React.FC = () => {
             </ListItem>
           );
         })}
+        
+        {/* Return to main application navigation */}
         <ListItem disablePadding>
-          <ListItemButton component={NavLink} to="/dashboard" onClick={() => isMobile && setMobileOpen(false)}>
+          <ListItemButton 
+            component={NavLink} 
+            to="/dashboard" 
+            onClick={() => isMobile && setMobileOpen(false)}
+          >
             <ListItemIcon><ArrowBackIcon /></ListItemIcon>
             <ListItemText primary="Back to App" />
           </ListItemButton>
@@ -78,18 +97,20 @@ const AdminLayout: React.FC = () => {
   return (
     <Box sx={{ display: 'flex' }}>
       <CssBaseline />
+      
+      {/* App bar with responsive positioning */}
       <AppBar
         position="fixed"
         sx={{
-          width: { md: `calc(100% - ${drawerWidth}px)` },
-          ml: { md: `${drawerWidth}px` },
+          width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
+          ml: { md: `${DRAWER_WIDTH}px` },
         }}
       >
         <Toolbar>
+          {/* Mobile menu toggle button */}
           {isMobile && (
             <IconButton
               color="inherit"
-              aria-label="open drawer"
               edge="start"
               onClick={handleDrawerToggle}
               sx={{ mr: 2 }}
@@ -103,32 +124,32 @@ const AdminLayout: React.FC = () => {
         </Toolbar>
       </AppBar>
       
-      <Box
-        component="nav"
-        sx={{ width: { md: drawerWidth }, flexShrink: { md: 0 } }}
-      >
+      {/* Navigation drawer with responsive behavior */}
+      <Box component="nav" sx={{ width: { md: DRAWER_WIDTH }, flexShrink: { md: 0 } }}>
         {isMobile ? (
+          // Mobile temporary drawer
           <Drawer
             variant="temporary"
             open={mobileOpen}
             onClose={handleDrawerToggle}
-            ModalProps={{ keepMounted: true }}
+            ModalProps={{ keepMounted: true }} // Better mobile performance
             sx={{
               '& .MuiDrawer-paper': {
                 boxSizing: 'border-box',
-                width: mobileDrawerWidth,
+                width: MOBILE_DRAWER_WIDTH,
               },
             }}
           >
             {drawer}
           </Drawer>
         ) : (
+          // Desktop permanent drawer
           <Drawer
             variant="permanent"
             sx={{
               '& .MuiDrawer-paper': {
                 boxSizing: 'border-box',
-                width: drawerWidth,
+                width: DRAWER_WIDTH,
               },
             }}
             open
@@ -138,17 +159,18 @@ const AdminLayout: React.FC = () => {
         )}
       </Box>
 
+      {/* Main content area with responsive spacing */}
       <Box
         component="main"
         sx={{
           flexGrow: 1,
           p: 3,
-          width: { md: `calc(100% - ${drawerWidth}px)` },
-          mt: { xs: '56px', sm: '64px' }
+          width: { md: `calc(100% - ${DRAWER_WIDTH}px)` },
+          mt: { xs: '56px', sm: '64px' } // Account for app bar height
         }}
       >
-        <Toolbar />
-        <Outlet /> 
+        <Toolbar /> {/* Spacer for fixed app bar */}
+        <Outlet /> {/* Nested route content */}
       </Box>
     </Box>
   );

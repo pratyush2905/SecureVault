@@ -1,3 +1,4 @@
+// Package database provides PostgreSQL connection pooling using pgx.
 package database
 
 import (
@@ -11,17 +12,21 @@ import (
 	"github.com/joho/godotenv"
 )
 
+// DB is the global PostgreSQL connection pool.
 var DB *pgxpool.Pool
 
+// InitDB initializes the PostgreSQL connection pool with configuration from environment variables.
+// It tries DATABASE_URL first, then falls back to individual DB components.
+// Configures max connections, idle time, and connection lifetime.
 func InitDB() error {
-	// Load environment variables
+	// Load .env file if exists
 	godotenv.Load()
 
-	// Use DATABASE_URL if available, otherwise fall back to individual components
+	// Construct connection string
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
-		// Fall back to individual components
-		databaseURL = fmt.Sprintf("user=%s password=%s host=%s port=%s dbname=%s sslmode=disable",
+		databaseURL = fmt.Sprintf(
+			"user=%s password=%s host=%s port=%s dbname=%s sslmode=disable",
 			getEnv("DB_USER", "postgres"),
 			getEnv("DB_PASSWORD", "password"),
 			getEnv("DB_HOST", "localhost"),
@@ -30,16 +35,19 @@ func InitDB() error {
 		)
 	}
 
+	// Parse pool configuration
 	config, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return fmt.Errorf("unable to parse connection string: %w", err)
 	}
 
+	// Set pool parameters
 	config.MaxConns = 25
 	config.MinConns = 5
 	config.MaxConnLifetime = time.Hour
 	config.MaxConnIdleTime = 30 * time.Minute
 
+	// Create pool with context timeout
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -48,8 +56,8 @@ func InitDB() error {
 		return fmt.Errorf("unable to create connection pool: %w", err)
 	}
 
-	err = pool.Ping(ctx)
-	if err != nil {
+	// Ping to verify connection
+	if err := pool.Ping(ctx); err != nil {
 		return fmt.Errorf("unable to ping database: %w", err)
 	}
 
@@ -58,10 +66,12 @@ func InitDB() error {
 	return nil
 }
 
+// GetDB returns the global PostgreSQL connection pool.
 func GetDB() *pgxpool.Pool {
 	return DB
 }
 
+// CloseDB closes the global PostgreSQL connection pool.
 func CloseDB() {
 	if DB != nil {
 		DB.Close()
@@ -69,6 +79,7 @@ func CloseDB() {
 	}
 }
 
+// getEnv reads an environment variable or returns a default value.
 func getEnv(key, defaultValue string) string {
 	value := os.Getenv(key)
 	if value == "" {

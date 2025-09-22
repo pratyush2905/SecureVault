@@ -1,3 +1,5 @@
+// Package utils provides helper utilities for interacting with external services
+// such as the authentication service.
 package utils
 
 import (
@@ -9,17 +11,22 @@ import (
 	"github.com/google/uuid"
 )
 
+// User represents a simplified authenticated user returned by the auth service.
 type User struct {
-	ID    uuid.UUID `json:"id"`
-	Email string    `json:"email"`
-	Role  string    `json:"role"`
+	ID    uuid.UUID `json:"id"`    // Unique identifier for the user
+	Email string    `json:"email"` // User's email address
+	Role  string    `json:"role"`  // Role of the user (e.g., "user", "admin")
 }
 
+// AuthClient is a client for communicating with the authentication service.
+// It is used to validate JWT tokens and fetch user info.
 type AuthClient struct {
-	baseURL string
-	client  *http.Client
+	baseURL string       // Base URL of the authentication service
+	client  *http.Client // HTTP client used to make requests
 }
 
+// NewAuthClient initializes and returns a new AuthClient.
+// `baseURL` should point to the auth service endpoint.
 func NewAuthClient(baseURL string) *AuthClient {
 	return &AuthClient{
 		baseURL: baseURL,
@@ -27,6 +34,9 @@ func NewAuthClient(baseURL string) *AuthClient {
 	}
 }
 
+// ValidateToken sends the JWT token to the auth service for validation.
+// On success, it returns the associated User object.
+// Returns an error if the token is invalid or if any network/decoding issues occur.
 func (c *AuthClient) ValidateToken(token string) (*User, error) {
 	req, err := http.NewRequest("GET", c.baseURL+"/api/auth/validate", nil)
 	if err != nil {

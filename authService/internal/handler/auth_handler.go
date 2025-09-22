@@ -4,11 +4,8 @@ import (
 	"authService/internal/database"
 	"authService/internal/models"
 	"authService/internal/utils"
-	// "bytes"
-	// "encoding/json"
 	"log"
 	"net/http"
-	// "os"
 	"strings"
 	"context"
 
@@ -17,16 +14,22 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// AuthHandler manages authentication-related HTTP requests.
 type AuthHandler struct {
-	repo *database.AuthRepository
+	repo              *database.AuthRepository
 	userServiceClient *utils.UserServiceClient
 }
+
+// NewAuthHandler returns a new AuthHandler with dependencies.
 func NewAuthHandler(repo *database.AuthRepository) *AuthHandler {
 	return &AuthHandler{
-		repo:            repo,
+		repo:              repo,
 		userServiceClient: utils.NewUserServiceClient(),
 	}
 }
+
+// Register creates a new user account, stores it in the DB, and triggers user profile creation.
+// Returns a JWT token on success.
 func (h *AuthHandler) Register(c *gin.Context) {
 	var req models.RegisterRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -51,6 +54,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 
+	// Fire-and-forget: create a user profile in user-service
 	go func() {
 		err := h.userServiceClient.CreateUserProfile(context.Background(), user.ID.String(), user.Name)
 		if err != nil {
@@ -73,6 +77,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	})
 }
 
+// Login verifies credentials and returns a JWT token if authentication succeeds.
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req models.LoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -97,13 +102,14 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	user.PasswordHash = "" // Don't return password hash
+	user.PasswordHash = "" // Hide sensitive data
 	c.JSON(http.StatusOK, models.AuthResponse{
 		Token: token,
 		User:  *user,
 	})
 }
 
+// Profile returns the currently authenticated user's details.
 func (h *AuthHandler) Profile(c *gin.Context) {
 	userID, exists := c.Get("userID")
 	if !exists {
@@ -121,6 +127,7 @@ func (h *AuthHandler) Profile(c *gin.Context) {
 	c.JSON(http.StatusOK, user)
 }
 
+// ValidateToken checks the JWT token, verifies claims, and returns user info if valid.
 func (h *AuthHandler) ValidateToken(c *gin.Context) {
 	authHeader := c.GetHeader("Authorization")
 	if authHeader == "" {
@@ -152,7 +159,6 @@ func (h *AuthHandler) ValidateToken(c *gin.Context) {
 		return
 	}
 
-	// Don't return password hash
-	user.PasswordHash = ""
+	user.PasswordHash = "" // Hide sensitive data
 	c.JSON(http.StatusOK, user)
 }

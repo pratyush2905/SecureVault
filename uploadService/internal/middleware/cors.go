@@ -9,7 +9,7 @@ import (
 // CORSMiddleware handles CORS for all requests
 func CORSMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Log the incoming request for debugging
+		// Log 
 		log.Printf("CORS: %s %s (Origin: %s)", r.Method, r.URL.Path, r.Header.Get("Origin"))
 		
 		// Set CORS headers

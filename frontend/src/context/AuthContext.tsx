@@ -4,17 +4,24 @@ import { useNavigate } from "react-router-dom";
 import * as authService from "../api/authService";
 import type { LoginCredentials, User as AuthUser } from "../api/authService";
 
+// --- TYPE DEFINITIONS ---
 interface AuthContextType {
-  isAuthenticated: boolean;
-  user: AuthUser | null;
-  token: string | null;
+  isAuthenticated: boolean; // true if user is logged in
+  user: AuthUser | null;    // current user info
+  token: string | null;     // JWT token
   login: (credentials: LoginCredentials) => Promise<void>;
   logout: () => void;
-  isLoading: boolean;
+  isLoading: boolean;       // loading state while checking session
 }
+// --- END OF TYPE DEFINITIONS ---
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/**
+ * AuthProvider Component
+ * - Provides authentication state and helpers to the app
+ * - Handles login, logout, and session initialization
+ */
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [token, setToken] = useState<string | null>(
@@ -23,6 +30,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [isLoading, setIsLoading] = useState(true);
   const navigate = useNavigate();
 
+  /**
+   * Initialize authentication on app load
+   * - Checks if token exists in localStorage
+   * - Validates token and fetches current user
+   */
   useEffect(() => {
     const initializeAuth = async () => {
       if (token) {
@@ -30,7 +42,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           const currentUser = await authService.getCurrentUser();
           setUser(currentUser);
         } catch (error) {
-          console.error("Session expired or token is invalid, logging out.");
+          console.error("Session expired or token is invalid. Logging out.");
           localStorage.removeItem("token");
           setToken(null);
           setUser(null);
@@ -42,27 +54,32 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     initializeAuth();
   }, [token]);
 
+  /**
+   * Listen for global auth errors (custom event)
+   * - Can be triggered when API returns 401 or token expires
+   */
   useEffect(() => {
-    const handleAuthError = () => {
-      logout();
-    };
-    
-    window.addEventListener('auth-error', handleAuthError);
-    
+    const handleAuthError = () => logout();
+    window.addEventListener("auth-error", handleAuthError);
     return () => {
-      window.removeEventListener('auth-error', handleAuthError);
+      window.removeEventListener("auth-error", handleAuthError);
     };
   }, []);
 
+  /**
+   * Login function
+   * - Calls API to authenticate user
+   * - Saves token to localStorage and state
+   * - Redirects user based on role
+   */
   const login = async (credentials: LoginCredentials): Promise<void> => {
-    const { token: newToken, user: newUser } = await authService.login(
-      credentials
-    );
+    const { token: newToken, user: newUser } = await authService.login(credentials);
+
     localStorage.setItem("token", newToken);
     setToken(newToken);
     setUser(newUser);
 
-    // Handle redirect here instead of returning user
+    // Redirect based on role
     if (newUser.role === "admin") {
       navigate("/admin");
     } else {
@@ -70,6 +87,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
+  /**
+   * Logout function
+   * - Clears localStorage, resets state, redirects to login page
+   */
   const logout = () => {
     localStorage.removeItem("token");
     setToken(null);
@@ -77,7 +98,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     navigate("/login");
   };
 
-  const value = {
+  // Context value to be provided to children components
+  const value: AuthContextType = {
     isAuthenticated: !!token,
     user,
     token,
@@ -86,6 +108,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     isLoading,
   };
 
+  // Show loading screen while auth state initializes
   if (isLoading) {
     return <div>Loading Application...</div>;
   }
@@ -93,6 +116,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
+/**
+ * useAuth Hook
+ * - Provides easy access to AuthContext
+ * - Throws error if used outside AuthProvider
+ */
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (context === undefined) {

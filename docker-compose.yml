@@ -2,6 +2,7 @@ version: '3.8'
 services:
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+    pull_policy: if_not_present
     environment:
       - discovery.type=single-node
       - ES_JAVA_OPTS=-Xms512m -Xmx512m
@@ -13,6 +14,7 @@ services:
 
   postgres:
     image: postgres:15
+    pull_policy: if_not_present
     environment:
       - POSTGRES_DB=file_service
       - POSTGRES_USER=postgres
