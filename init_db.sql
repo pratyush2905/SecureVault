@@ -1,4 +1,3 @@
-
 -- Create users table for auth service
 CREATE TABLE IF NOT EXISTS users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -34,7 +33,8 @@ CREATE TABLE IF NOT EXISTS user_files (
     uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     is_public BOOLEAN DEFAULT false,
     download_count BIGINT DEFAULT 0,
-    FOREIGN KEY (user_id) REFERENCES users(id)
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    CONSTRAINT unique_user_file_per_user UNIQUE (user_id, file_content_id)
 );
 
 -- Create indexes for upload service
