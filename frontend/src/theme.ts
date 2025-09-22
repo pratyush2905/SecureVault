@@ -1,133 +1,134 @@
 // src/theme.ts
-import { createTheme } from '@mui/material/styles';
-import type { PaletteMode } from '@mui/material';
+import { createTheme } from "@mui/material/styles";
+import type { PaletteMode } from "@mui/material";
 
-// Function to get design tokens based on mode
 const getDesignTokens = (mode: PaletteMode) => ({
   palette: {
     mode,
-    ...(mode === 'light'
+    ...(mode === "light"
       ? {
-          // Light mode palette
-          primary: { 
-            main: '#2575fc', 
-            light: '#6d7efc',
-            dark: '#004cb8',
-            contrastText: '#ffffff',
+          primary: {
+            main: "#2575fc",
+            light: "#6d7efc",
+            dark: "#004cb8",
+            contrastText: "#ffffff",
           },
-          secondary: { 
-            main: '#6a11cb',
-            light: '#9e47ff',
-            dark: '#30009a',
-            contrastText: '#ffffff',
+          secondary: {
+            main: "#6a11cb",
+            light: "#9e47ff",
+            dark: "#30009a",
+            contrastText: "#ffffff",
           },
-          error: { main: '#f44336' },
-          warning: { main: '#ff9800' },
-          info: { main: '#2196f3' },
-          success: { main: '#4caf50' },
-          background: { 
-            default: '#f8f9fa', 
-            paper: '#ffffff',
+          error: { main: "#f44336" },
+          warning: { main: "#ff9800" },
+          info: { main: "#2196f3" },
+          success: { main: "#4caf50" },
+          background: {
+            default: "#f8f9fa",
+            paper: "#ffffff",
           },
-          text: { 
-            primary: '#343a40',
-            secondary: '#6c757d',
-          },
-          avoid: {
-            main: '#ff5c5cff', 
-            light: '#ff5656ff',
-            dark: '#fd4c4cff',
-            contrastText: '#ffffff',
+          text: {
+            primary: "#343a40",
+            secondary: "#6c757d",
           },
         }
       : {
-          // Dark mode palette - Enhanced for better contrast
-          primary: { 
-            main: '#4dabf5',
-            light: '#80c1f7',
-            dark: '#1a77c2',
-            contrastText: '#000000',
+          primary: {
+            main: "#4dabf5",
+            light: "#80c1f7",
+            dark: "#1a77c2",
+            contrastText: "#000000",
           },
-          secondary: { 
-            main: '#b39ddb',
-            light: '#e6ceff',
-            dark: '#836fa9',
-            contrastText: '#000000',
+          secondary: {
+            main: "#b39ddb",
+            light: "#e6ceff",
+            dark: "#836fa9",
+            contrastText: "#000000",
           },
-          error: { main: '#f44336' },
-          warning: { main: '#ff9800' },
-          info: { main: '#2196f3' },
-          success: { main: '#4caf50' },
-          background: { 
-            default: '#121212', 
-            paper: '#1e1e1e',
+          error: { main: "#f44336" },
+          warning: { main: "#ff9800" },
+          info: { main: "#2196f3" },
+          success: { main: "#4caf50" },
+          background: {
+            default: "#121212",
+            paper: "#1e1e1e",
           },
-          text: { 
-            primary: '#e0e0e0',
-            secondary: '#a0a0a0',
-          },
-          avoid: {
-            main: '#ff5c5cff', 
-            light: '#ff5656ff',
-            dark: '#fd4c4cff',
-            contrastText: '#000000',
+          text: {
+            primary: "#e0e0e0",
+            secondary: "#a0a0a0",
           },
         }),
   },
   typography: {
-    fontFamily: 'Inter, sans-serif',
-    h1: { 
-      fontSize: '3.5rem', 
-      '@media (max-width:600px)': { fontSize: '2.5rem' } 
+    fontFamily: '"Inter", sans-serif', // default body font
+    h1: {
+      fontFamily: '"Manrope", sans-serif',
+      fontWeight: 600,
+      fontSize: "3rem",
+      "@media (max-width:600px)": { fontSize: "2rem" },
     },
-    h2: { 
-      fontSize: '2.8rem', 
-      '@media (max-width:600px)': { fontSize: '2rem' } 
+    h2: {
+      fontFamily: '"Manrope", sans-serif',
+      fontWeight: 600,
+      fontSize: "2.5rem",
+      "@media (max-width:600px)": { fontSize: "1.8rem" },
     },
-    h3: { 
-      fontSize: '2.2rem', 
-      '@media (max-width:600px)': { fontSize: '1.8rem' } 
+    h3: {
+      fontFamily: '"Manrope", sans-serif',
+      fontWeight: 500,
+      fontSize: "2rem",
+      "@media (max-width:600px)": { fontSize: "1.6rem" },
     },
-    h4: { 
-      fontSize: '1.8rem', 
-      '@media (max-width:600px)': { fontSize: '1.5rem' } 
+    h4: {
+      fontFamily: '"Manrope", sans-serif',
+      fontWeight: 500,
+      fontSize: "1.7rem",
+      "@media (max-width:600px)": { fontSize: "1.4rem" },
     },
-    h5: { 
-      fontSize: '1.5rem', 
-      '@media (max-width:600px)': { fontSize: '1.2rem' } 
+    h5: {
+      fontFamily: '"Manrope", sans-serif',
+      fontWeight: 500,
+      fontSize: "1.4rem",
+      "@media (max-width:600px)": { fontSize: "1.2rem" },
     },
-    h6: { 
-      fontSize: '1.2rem', 
-      '@media (max-width:600px)': { fontSize: '1rem' } 
+    h6: {
+      fontFamily: '"Manrope", sans-serif',
+      fontWeight: 500,
+      fontSize: "1.2rem",
+      "@media (max-width:600px)": { fontSize: "1rem" },
     },
+    body1: { fontFamily: '"Inter", sans-serif' },
+    body2: { fontFamily: '"Inter", sans-serif' },
     button: {
-      textTransform: 'none' as const,
-      fontWeight: 700,
+      textTransform: "none" as const,
+      fontWeight: 600,
+      fontFamily: '"Inter", sans-serif',
     },
   },
+
   components: {
     MuiButton: {
       styleOverrides: {
         root: {
           borderRadius: 50,
-          padding: '10px 24px',
-          boxShadow: '0 4px 15px 0 rgba(0, 0, 0, 0.1)',
-          transition: 'all 0.3s ease-in-out',
+          padding: "10px 24px",
+          boxShadow: "0 4px 15px 0 rgba(0, 0, 0, 0.1)",
+          transition: "all 0.3s ease-in-out",
         },
         containedPrimary: {
-          background: 'linear-gradient(45deg, #2196F3 30%, #21CBF3 90%)',
-          color: 'white',
-          '&:hover': {
-            boxShadow: '0 6px 20px 0 rgba(33, 150, 243, 0.4)',
-            transform: 'translateY(-2px)',
+          background: "linear-gradient(45deg, #2575fc 30%, #2196f3 90%)",
+          color: "white",
+          "&:hover": {
+            boxShadow: "0 6px 20px 0 rgba(33, 150, 243, 0.4)",
+            transform: "translateY(-2px)",
           },
         },
         containedSecondary: {
-          background: 'linear-gradient(45deg, #6a11cb 30%, #2575fc 90%)',
-          color: 'white',
-          '&:hover': {
-            boxShadow: '0 6px 20px 0 rgba(106, 17, 203, 0.4)',
-            transform: 'translateY(-2px)',
+          background: "linear-gradient(45deg, #6a11cb 30%, #2575fc 90%)",
+          color: "white",
+          "&:hover": {
+            boxShadow: "0 6px 20px 0 rgba(106, 17, 203, 0.4)",
+            transform: "translateY(-2px)",
           },
         },
       },
@@ -135,9 +136,9 @@ const getDesignTokens = (mode: PaletteMode) => ({
     MuiAppBar: {
       styleOverrides: {
         root: {
-          background: 'linear-gradient(90deg, #6a11cb 0%, #2575fc 100%)',
+          background: "linear-gradient(90deg, #6a11cb 0%, #2575fc 100%)",
           borderRadius: 0,
-          outline: 'solid 1px #2575fc',
+          outline: "solid 1px #2575fc",
         },
       },
     },
@@ -145,7 +146,7 @@ const getDesignTokens = (mode: PaletteMode) => ({
       styleOverrides: {
         root: {
           borderRadius: 16,
-          backgroundImage: 'none', // Remove default gradient in dark mode
+          backgroundImage: "none",
         },
       },
     },
@@ -153,25 +154,26 @@ const getDesignTokens = (mode: PaletteMode) => ({
       styleOverrides: {
         root: {
           borderRadius: 16,
-          boxShadow: '0 8px 32px 0 rgba(0, 0, 0, 0.1)',
+          boxShadow: "0 8px 32px 0 rgba(0, 0, 0, 0.1)",
         },
       },
     },
     MuiCssBaseline: {
       styleOverrides: {
         body: {
-          backgroundColor: (theme: any) => 
-            theme.palette.mode === 'dark' ? '#121212' : '#f8f9fa',
-          color: (theme: any) => 
-            theme.palette.mode === 'dark' ? '#e0e0e0' : '#343a40',
-          minHeight: '100vh',
+          backgroundColor: (theme: any) =>
+            theme.palette.mode === "dark" ? "#121212" : "#f8f9fa",
+          color: (theme: any) =>
+            theme.palette.mode === "dark" ? "#e0e0e0" : "#343a40",
+          minHeight: "100vh",
         },
       },
     },
   },
 });
 
-// Create a theme instance
-const theme = (mode: PaletteMode = 'light') => createTheme(getDesignTokens(mode));
+// theme factory
+const theme = (mode: PaletteMode = "light") =>
+  createTheme(getDesignTokens(mode));
 
 export default theme;

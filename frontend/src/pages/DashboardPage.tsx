@@ -440,7 +440,10 @@ const DashboardPage: React.FC = () => {
                   const fileSize = getFileSize(file);
 
                   return (
-                    <tr key={file.id} style={{ borderBottom: "1px solid #ddd" }}>
+                    <tr
+                      key={file.id}
+                      style={{ borderBottom: "1px solid #ddd" }}
+                    >
                       <td style={{ padding: "8px" }}>
                         <Box display="flex" alignItems="center" gap={1}>
                           {file.original_name}
@@ -481,7 +484,9 @@ const DashboardPage: React.FC = () => {
                         </IconButton>
                         <IconButton
                           size="small"
-                          title={file.is_public ? "Make Private" : "Make Public"}
+                          title={
+                            file.is_public ? "Make Private" : "Make Public"
+                          }
                           onClick={() =>
                             handleTogglePublic(file.id, file.is_public || false)
                           }
@@ -571,8 +576,9 @@ const DashboardPage: React.FC = () => {
           color="secondary"
           onClick={handleLogout}
           sx={{
-            flex: 1,
-            minWidth: { xs: "100%", sm: "200px" },
+            width: { xs: "30%", sm: "150px" },
+            padding: "8px 20px",
+            fontSize: "0.9rem",
           }}
         >
           Logout
