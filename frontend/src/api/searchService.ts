@@ -1,5 +1,5 @@
-
-interface FileDocument {
+import axiosInstance from './axiosInstance';
+export interface FileDocument {
   id: string;
   user_id: string;
   filename: string;
@@ -13,7 +13,13 @@ interface FileDocument {
   content?: string;
 }
 
-// Corresponds to the SearchResponse struct
+export interface SearchParams {
+  q?: string;
+  type?: string;
+  uploader?: string;
+  page?: number;
+}
+
 export interface SearchResponse {
   results: FileDocument[];
   total: number;
@@ -23,30 +29,52 @@ export interface SearchResponse {
   took_ms: number;
 }
 
-// Corresponds to the FilterOptions struct
 export interface FilterOptions {
   mime_types: string[];
   uploaders: string[];
   size_ranges: string[];
 }
-import axiosInstance from './axiosInstance';
 
-const API_BASE = 'http://localhost:8083/api/search';
-export interface SearchParams {
-  q?: string;
-  type?: string;
+export interface SearchFilters {
+  query?: string;
+  mime_type?: string;
   uploader?: string;
+  min_size?: number;
+  max_size?: number;
+  start_date?: string;
+  end_date?: string;
   page?: number;
+  tags?: string[];
 }
+const API_BASE = 'http://localhost:8083/api/search';
 
-export const searchFiles = async (params: SearchParams): Promise<SearchResponse> => {
-  const { data } = await axiosInstance.get(API_BASE, {
-    params: params,
-  });
-  return data;
+
+// Update the searchFiles function to accept all filter parameters
+export const searchFiles = async (filters: SearchFilters): Promise<SearchResponse> => {
+  try {
+    const params: Record<string, any> = {};
+    if (filters.query) params.q = filters.query;
+    if (filters.mime_type) params.type = filters.mime_type;
+    if (filters.uploader) params.uploader = filters.uploader;
+    if (filters.min_size !== undefined) params.min_size = filters.min_size;
+    if (filters.max_size !== undefined) params.max_size = filters.max_size;
+    if (filters.start_date) params.start_date = filters.start_date;
+    if (filters.end_date) params.end_date = filters.end_date;
+    if (filters.page) params.page = filters.page;
+    if (filters.tags) params.tags = filters.tags.join(',');
+
+    const { data } = await axiosInstance.get(API_BASE, { params });
+    return data;
+  } catch (error: any) {
+    throw error;
+  }
 };
 
 export const getFilterOptions = async (): Promise<FilterOptions> => {
-  const { data } = await axiosInstance.get(`${API_BASE}/filters`);
-  return data;
+  try{
+    const { data } = await axiosInstance.get(`${API_BASE}/filters`);
+  return data;}
+  catch (error: any) {
+    throw error;
+  }
 };

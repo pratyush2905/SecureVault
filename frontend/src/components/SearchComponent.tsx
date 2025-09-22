@@ -52,7 +52,6 @@ const SearchComponent: React.FC = () => {
     };
   }, [filters]);
 
-  // Fetch filter options (no changes here)
   const { data: filterOptions, isLoading: filtersLoading } = useQuery<FilterOptions>({
     queryKey: ['searchFilters'],
     queryFn: getFilterOptions,
@@ -87,7 +86,7 @@ const SearchComponent: React.FC = () => {
               <InputLabel>MIME Type</InputLabel>
               <Select
                 value={filters.type || ''}
-                label="MIME Type"
+                label=""
                 onChange={(e) => setFilters(prev => ({ ...prev, type: e.target.value, page: 1 }))}
                 disabled={filtersLoading}
               >

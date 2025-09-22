@@ -9,32 +9,72 @@ import {
   Snackbar,
   Alert,
   Link,
+  CircularProgress,
 } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { register as registerUser } from "../api/authService"; // Import the API function
+import { register as registerUser } from "../api/authService";
 
 const RegisterPage: React.FC = () => {
-  // We get the main `login` function from the context to automatically log the user in after registration
   const { login } = useAuth();
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  
+  // State for API-level errors (e.g., "User already exists")
+  const [apiError, setApiError] = useState("");
+  
+  // State specifically for password field validation
+  const [passwordError, setPasswordError] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const validatePassword = (pass: string): string => {
+    if (pass.length < 8) {
+      return "Password must be at least 8 characters long.";
+    }
+    if (!/[A-Z]/.test(pass)) {
+      return "Password must contain at least one uppercase letter.";
+    }
+    if (!/[a-z]/.test(pass)) {
+      return "Password must contain at least one lowercase letter.";
+    }
+    if (!/[!@#$%^&*(),.?":{}|<>]/.test(pass)) {
+      return "Password must contain at least one special character.";
+    }
+    return ""; // Return an empty string if valid
+  };
+
+  const handlePasswordChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newPassword = e.target.value;
+    setPassword(newPassword);
+    if (newPassword) {
+      setPasswordError(validatePassword(newPassword));
+    } else {
+      setPasswordError("");
+    }
+  };
 
   const handleRegister = async () => {
-    setError("");
-    try {
-      // Step 1: Call the registration API function directly
-      await registerUser({ name, email, password });
+    setApiError("");
+    const validationError = validatePassword(password);
+    if (validationError) {
+      setPasswordError(validationError);
+      return;
+    }
+    if (!name || !email) {
+      setApiError("Please fill in all fields.");
+      return;
+    }
+    // ---
 
-      // Step 2: Automatically log the user in with their new credentials
+    setIsLoading(true);
+    try {
+      await registerUser({ name, email, password });
       await login({ email, password });
-      
-      // Redirection is handled by the login function in the context
     } catch (err: any) {
-      setError(err.response?.data?.error || "Registration failed. Please try again.");
+      setApiError(err.response?.data?.error || "Registration failed. Please try again.");
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -57,6 +97,7 @@ const RegisterPage: React.FC = () => {
             margin="normal"
             value={name}
             onChange={(e) => setName(e.target.value)}
+            disabled={isLoading}
           />
           <TextField
             label="Email"
@@ -65,6 +106,7 @@ const RegisterPage: React.FC = () => {
             margin="normal"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            disabled={isLoading}
           />
           <TextField
             label="Password"
@@ -72,8 +114,13 @@ const RegisterPage: React.FC = () => {
             fullWidth
             margin="normal"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={handlePasswordChange} // <-- Use the new handler
             onKeyDown={(e) => e.key === 'Enter' && handleRegister()}
+            disabled={isLoading}
+            // --- ADDED: Real-time error feedback ---
+            error={!!passwordError}
+            helperText={passwordError || "8+ characters, with uppercase, lowercase, and special symbols."}
+            // ---
           />
           <Button
             variant="contained"
@@ -82,8 +129,9 @@ const RegisterPage: React.FC = () => {
             size="large"
             sx={{ mt: 2, py: 1.5 }}
             onClick={handleRegister}
+            disabled={isLoading}
           >
-            Register
+            {isLoading ? <CircularProgress size={24} color="inherit" /> : "Register"}
           </Button>
           <Typography mt={2} align="center">
             Already have an account?{" "}
@@ -95,13 +143,13 @@ const RegisterPage: React.FC = () => {
       </Card>
 
       <Snackbar
-        open={!!error}
+        open={!!apiError}
         autoHideDuration={6000}
-        onClose={() => setError("")}
+        onClose={() => setApiError("")}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       >
-        <Alert severity="error" onClose={() => setError("")}>
-          {error}
+        <Alert severity="error" onClose={() => setApiError("")}>
+          {apiError}
         </Alert>
       </Snackbar>
     </Box>

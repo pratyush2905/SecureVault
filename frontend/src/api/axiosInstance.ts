@@ -1,18 +1,16 @@
-import axios from 'axios'
-const axiosInstance = axios.create();
+import axios from 'axios';
 
-// Use an interceptor to automatically add the Authorization header
-axiosInstance.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    return config;
-  },
-  (error) => {
-    return Promise.reject(error);
+const axiosInstance = axios.create({
+  baseURL: 'http://localhost:8080/api',
+});
+
+// Add auth token to all requests
+axiosInstance.interceptors.request.use((config) => {
+  const token = localStorage.getItem('token');
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
-);
+  return config;
+});
 
 export default axiosInstance;

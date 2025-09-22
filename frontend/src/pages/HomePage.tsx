@@ -1,34 +1,46 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import {
   Container,
   Box,
   Typography,
   Button,
   Paper,
-  List,
-  ListItem,
-  ListItemText,
+  Chip,
   Avatar,
   Divider,
   CircularProgress,
   Alert,
+  Tooltip,
 } from "@mui/material";
 import LockOpenIcon from "@mui/icons-material/LockOpen";
 import CloudUploadIcon from "@mui/icons-material/CloudUpload";
 import DownloadIcon from "@mui/icons-material/Download";
-import PersonIcon from "@mui/icons-material/Person"; // For uploader avatars
+import PersonIcon from "@mui/icons-material/Person";
+import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { getPublicFiles } from "../api/fileService";
 import type { PublicFile } from "../api/fileService";
 import { useAuth } from "../context/AuthContext";
-import { useTheme } from "@mui/material/styles"; // Import useTheme
 import { useAppTheme } from "../context/ThemeContext";
+import axios from "axios";
+import RateLimitToast from "../components/RateLimitToast";
 
 const HomePage: React.FC = () => {
   const { isAuthenticated } = useAuth();
-  const theme = useTheme();
   const { mode } = useAppTheme();
+  const [rateLimitError, setRateLimitError] = useState<{ open: boolean; retryAfter: number | null }>({ open: false, retryAfter: null });
+
+  // API Error Handler
+  const handleApiError = (error: unknown) => {
+    if (axios.isAxiosError(error) && error.response?.status === 429) {
+      const retryAfter = error.response.data.retry_after || null;
+      setRateLimitError({ open: true, retryAfter });
+    } else {
+      console.error("An API error occurred:", error);
+    }
+  };
+
   const {
     data: publicFiles = [],
     isLoading,
@@ -40,8 +52,23 @@ const HomePage: React.FC = () => {
     staleTime: 5 * 60 * 1000, // 5 minutes
   });
 
+  useEffect(() => {
+    if (error) handleApiError(error);
+  }, [error]);
+
   const getDownloadLink = (fileId: string) => {
     return `http://localhost:8080/public/download/${fileId}`;
+  };
+
+  // Function to get file icon based on mime type
+  const getFileIcon = (mimeType: string) => {
+    if (mimeType.includes("image")) return "🖼️";
+    if (mimeType.includes("audio")) return "🎵";
+    if (mimeType.includes("video")) return "🎬";
+    if (mimeType.includes("pdf")) return "📄";
+    if (mimeType.includes("text")) return "📝";
+    if (mimeType.includes("zip")) return "📦";
+    return "📁";
   };
 
   return (
@@ -54,6 +81,12 @@ const HomePage: React.FC = () => {
         color: "text.primary",
       }}
     >
+      <RateLimitToast
+        open={rateLimitError.open}
+        onClose={() => setRateLimitError({ open: false, retryAfter: null })}
+        retryAfter={rateLimitError.retryAfter}
+      />
+
       {/* Hero Section */}
       <Box
         sx={{
@@ -61,9 +94,10 @@ const HomePage: React.FC = () => {
           color: "white",
           py: 8,
           textAlign: "center",
-          background: mode === 'light' 
-            ? "linear-gradient(135deg, #6a11cb 0%, #2575fc 100%)"
-            : "linear-gradient(135deg, #4dabf5 0%, #1a77c2 100%)",
+          background:
+            mode === "light"
+              ? "linear-gradient(135deg, #6a11cb 0%, #2575fc 100%)"
+              : "linear-gradient(135deg, #4dabf5 0%, #1a77c2 100%)",
           boxShadow: "0px 4px 20px rgba(0, 0, 0, 0.2)",
         }}
       >
@@ -153,7 +187,7 @@ const HomePage: React.FC = () => {
           component="h2"
           align="center"
           gutterBottom
-          sx={{ fontWeight: 600, color: "primary.dark" }}
+          sx={{ fontWeight: 600, color: "primary.dark", mb: 2 }}
         >
           Explore Public Files
         </Typography>
@@ -166,110 +200,161 @@ const HomePage: React.FC = () => {
           See what others are sharing publicly.
         </Typography>
 
-        <Paper elevation={3} sx={{ p: 3, borderRadius: 3 }}>
-          {isLoading && (
-            <Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
-              <CircularProgress />
-            </Box>
-          )}
-          {isError && (
-            <Alert severity="error" sx={{ my: 2 }}>
-              Error loading public files: {error?.message || "Unknown error"}
-            </Alert>
-          )}
-          {!isLoading &&
-          !isError &&
-          (publicFiles === null || publicFiles.length === 0) ? (
-            <Typography
-              variant="body1"
-              align="center"
-              color="text.secondary"
-              sx={{ py: 4 }}
-            >
-              No public files available yet.
+        {isLoading && (
+          <Box sx={{ display: "flex", justifyContent: "center", py: 8 }}>
+            <CircularProgress size={60} />
+          </Box>
+        )}
+
+        {isError && (
+          <Alert severity="error" sx={{ my: 2 }}>
+            Error loading public files: {error?.message || "Unknown error"}
+          </Alert>
+        )}
+
+        {!isLoading && !isError && publicFiles.length === 0 && (
+          <Paper
+            elevation={2}
+            sx={{
+              p: 6,
+              borderRadius: 3,
+              textAlign: "center",
+              bgcolor: "background.paper",
+            }}
+          >
+            <InsertDriveFileIcon sx={{ fontSize: 60, color: "text.secondary", mb: 2 }} />
+            <Typography variant="h6" color="text.secondary" gutterBottom>
+              No public files available yet
             </Typography>
-          ) : (
-            <List sx={{ bgcolor: "background.paper" }}>
-              {(publicFiles ?? []).map((file) => (
-                <React.Fragment key={file.id}>
-                  <ListItem alignItems="flex-start" sx={{ py: 2 }}>
-                    <Avatar sx={{ bgcolor: "primary.light", mr: 2 }}>
+            <Typography variant="body2" color="text.secondary">
+              Be the first to share a file publicly!
+            </Typography>
+          </Paper>
+        )}
+
+        {!isLoading && !isError && publicFiles.length > 0 && (
+          <Box
+            sx={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: 3,
+              justifyContent: { xs: "center", sm: "flex-start" },
+            }}
+          >
+            {publicFiles.map((file) => (
+              <Paper
+                key={file.id}
+                elevation={2}
+                sx={{
+                  width: { xs: "100%", sm: "calc(50% - 12px)", md: "calc(33.333% - 16px)" },
+                  maxWidth: 400,
+                  display: "flex",
+                  flexDirection: "column",
+                  transition: "transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out",
+                  "&:hover": {
+                    transform: "translateY(-4px)",
+                    boxShadow: 6,
+                  },
+                }}
+              >
+                <Box sx={{ p: 3, flexGrow: 1 }}>
+                  <Box sx={{ display: "flex", alignItems: "center", mb: 2 }}>
+                    <Avatar
+                      sx={{
+                        bgcolor: "primary.light",
+                        mr: 2,
+                        width: 40,
+                        height: 40,
+                      }}
+                    >
                       <PersonIcon />
                     </Avatar>
-                    <ListItemText
-                      primary={
-                        <Typography
-                          component="span"
-                          variant="h6"
-                          color="text.primary"
-                          sx={{ fontWeight: 600 }}
-                        >
-                          {file.original_name}
-                        </Typography>
-                      }
-                      secondary={
-                        <Box
-                          sx={{
-                            display: "flex",
-                            flexDirection: { xs: "column", sm: "row" },
-                            alignItems: { xs: "flex-start", sm: "center" },
-                            mt: 1, // Add margin to the top of the secondary content
-                            "& > *": { mr: { xs: 0, sm: 2 } }, // Spacing for child elements
-                          }}
-                        >
-                          <Typography
-                            component="span"
-                            variant="body2"
-                            color="text.secondary"
-                          >
-                            by{" "}
-                            <Typography
-                              component="span"
-                              variant="body2"
-                              fontWeight="bold"
-                            >
-                              {file.uploader_name || "Anonymous"}
-                            </Typography>
-                          </Typography>
-                          <Typography
-                            component="span"
-                            variant="body2"
-                            color="text.secondary"
-                          >
-                            Type: {file.mime_type}
-                          </Typography>
-                          <Typography
-                            component="span"
-                            variant="body2"
-                            color="text.secondary"
-                          >
-                            Downloads: {file.download_count}
-                          </Typography>
-                          <Button
-                            variant="outlined"
-                            size="small"
-                            startIcon={<DownloadIcon />}
-                            href={getDownloadLink(file.id)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            sx={{
-                              mt: { xs: 1, sm: 0 },
-                              textTransform: "none",
-                              borderRadius: 2,
-                            }}
-                          >
-                            Download
-                          </Button>
-                        </Box>
-                      }
+                    <Box>
+                      <Typography variant="body2" fontWeight="medium">
+                        {file.uploader_name || "Anonymous"}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        Uploaded{" "}
+                        {file.uploaded_at
+                          ? new Date(file.uploaded_at).toLocaleDateString()
+                          : "recently"}
+                      </Typography>
+                    </Box>
+                  </Box>
+
+                  <Box sx={{ display: "flex", alignItems: "center", mb: 2 }}>
+                    <Typography
+                      variant="h4"
+                      sx={{ mr: 1, fontSize: "2rem" }}
+                    >
+                      {getFileIcon(file.mime_type)}
+                    </Typography>
+                    <Tooltip title={file.original_name} placement="top">
+                      <Typography
+                        variant="h6"
+                        component="h3"
+                        sx={{
+                          fontWeight: 600,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {file.original_name}
+                      </Typography>
+                    </Tooltip>
+                  </Box>
+
+                  <Box sx={{ mb: 2 }}>
+                    <Chip
+                      label={file.mime_type}
+                      size="small"
+                      variant="outlined"
+                      sx={{ mr: 1, mb: 1 }}
                     />
-                  </ListItem>
-                  <Divider variant="inset" component="li" />
-                </React.Fragment>
-              ))}
-            </List>
-          )}
-        </Paper>
+                  </Box>
+
+                  <Divider sx={{ my: 2 }} />
+
+                  <Box
+                    sx={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Box sx={{ display: "flex", alignItems: "center" }}>
+                      <DownloadIcon
+                        fontSize="small"
+                        color="action"
+                        sx={{ mr: 0.5 }}
+                      />
+                      <Typography variant="body2" color="text.secondary">
+                        {file.download_count || 0}
+                      </Typography>
+                    </Box>
+
+                    <Button
+                      variant="contained"
+                      size="small"
+                      startIcon={<DownloadIcon />}
+                      href={getDownloadLink(file.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      sx={{
+                        borderRadius: 2,
+                        textTransform: "none",
+                        fontWeight: 600,
+                      }}
+                    >
+                      Download
+                    </Button>
+                  </Box>
+                </Box>
+              </Paper>
+            ))}
+          </Box>
+        )}
       </Container>
     </Box>
   );

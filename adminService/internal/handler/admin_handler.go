@@ -1,50 +1,51 @@
 package handler
 
 import (
+	"adminService/internal/clients"
 	"adminService/internal/database"
 	"adminService/internal/models"
-	"adminService/internal/clients"
+	"fmt"
+	"log"
 	"net/http"
 	"strconv"
-	"log"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 type AdminHandler struct {
-	repo *database.AdminRepository
+	repo         *database.AdminRepository
 	uploadClient *clients.UploadServiceClient
 }
 
 func NewAdminHandler(repo *database.AdminRepository) *AdminHandler {
 	return &AdminHandler{
-		repo: repo,
+		repo:         repo,
 		uploadClient: clients.NewUploadServiceClient(),
 	}
 }
 
 // System Statistics
 func (h *AdminHandler) GetSystemStats(c *gin.Context) {
-    // Add headers to prevent caching
-    c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
-    c.Header("Pragma", "no-cache")
-    c.Header("Expires", "0")
-    
-    stats, err := h.repo.GetSystemStats()
-    if err != nil {
-        c.JSON(http.StatusInternalServerError, models.AdminResponse{
-            Success: false,
-            Message: "Failed to get system statistics",
-        })
-        return
-    }
+	// Add headers to prevent caching
+	c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+	c.Header("Pragma", "no-cache")
+	c.Header("Expires", "0")
 
-    c.JSON(http.StatusOK, models.AdminResponse{
-        Success: true,
-        Message: "System statistics retrieved successfully",
-        Data:    stats,
-    })
+	stats, err := h.repo.GetSystemStats()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, models.AdminResponse{
+			Success: false,
+			Message: "Failed to get system statistics",
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, models.AdminResponse{
+		Success: true,
+		Message: "System statistics retrieved successfully",
+		Data:    stats,
+	})
 }
 
 // User Management
@@ -289,9 +290,9 @@ func (h *AdminHandler) GetUserQuota(c *gin.Context) {
 		})
 		return
 	}
-	
+
 	// 2. Get the max storage limit from the local database
-	maxBytes, _, err := h.repo.GetUserQuota(userID) // We ignore the stale usedBytes from the repo now
+	maxBytes, _, err := h.repo.GetUserQuota(userID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, models.AdminResponse{
 			Success: false,
@@ -335,6 +336,25 @@ func (h *AdminHandler) UpdateUserQuota(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, models.AdminResponse{
 			Success: false,
 			Message: "Invalid request data: " + err.Error(),
+		})
+		return
+	}
+	usedBytes, err := h.uploadClient.GetUserStorage(c.Request.Context(), userID.String())
+	if err != nil {
+		log.Printf("ERROR: Failed to get storage from upload-service for user %s: %v", userID, err)
+		c.JSON(http.StatusServiceUnavailable, models.AdminResponse{
+			Success: false,
+			Message: "Could not retrieve user storage data to validate quota",
+		})
+		return
+	}
+	if req.MaxStorageBytes < usedBytes {
+		errorMessage := fmt.Sprintf(
+			"New quota limit cannot be less than the user's current storage usage",
+		)
+		c.JSON(http.StatusBadRequest, models.AdminResponse{
+			Success: false,
+			Message: errorMessage,
 		})
 		return
 	}

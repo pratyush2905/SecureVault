@@ -6,14 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"time"
-	"log"
-	"mime/multipart"
-	
+
 	"uploadService/internal/database"
 	"uploadService/internal/models"
 	"uploadService/internal/utils"
@@ -28,7 +28,6 @@ type FileHandler struct {
 	searchClient *utils.SearchClient
 	// userClient   *utils.UserServiceClient
 }
-
 
 func NewFileHandler(repo database.FileRepository) *FileHandler {
 	storagePath := os.Getenv("STORAGE_PATH")
@@ -46,23 +45,19 @@ func NewFileHandler(repo database.FileRepository) *FileHandler {
 
 // HandleUploads is the consolidated handler for single and multiple file uploads.
 func (h *FileHandler) HandleUploads(w http.ResponseWriter, r *http.Request) {
-	// startTime := time.Now()
-	// requestID := generateRequestID()
-
+	// 1. Authenticate user from header
 	userIDStr := r.Header.Get("X-User-ID")
 	if userIDStr == "" {
 		h.sendError(w, "User authentication required", nil, http.StatusUnauthorized)
 		return
 	}
-
 	userID, err := uuid.Parse(userIDStr)
 	if err != nil {
 		h.sendError(w, "Invalid user ID format", err, http.StatusBadRequest)
 		return
 	}
 
-	// Use the multi-file validation which works for single files as well.
-	// IMPORTANT: Ensure your frontend always uses the "files" (plural) form field key.
+	// 2. Validate incoming files (size, type, etc.)
 	fileHeaders, err := utils.ValidateMultipleFileUpload(r)
 	if err != nil {
 		h.sendError(w, "File validation failed: "+err.Error(), nil, http.StatusBadRequest)
@@ -70,25 +65,36 @@ func (h *FileHandler) HandleUploads(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	var results []models.UploadResult
-	var totalSize, totalSaved int64
-	var duplicatesFound int
-
-	// Optional: Check total quota before processing
 	var totalUploadSize int64
 	for _, header := range fileHeaders {
 		totalUploadSize += header.Size
 	}
+
 	currentUsage, err := h.repo.GetUserStorageUsage(ctx, userID)
 	if err != nil {
-		h.sendError(w, "Error checking storage quota", err, http.StatusInternalServerError)
-		return
-	}
-	if currentUsage+totalUploadSize > int64(10*1024*1024) { // 10MB default quota
-		h.sendError(w, "Storage quota exceeded", nil, http.StatusForbidden)
+		h.sendError(w, "Error checking current storage usage", err, http.StatusInternalServerError)
 		return
 	}
 
+	// Get the max storage limit from the user_quotas table
+	maxStorage, err := h.repo.GetUserQuotaLimit(ctx, userID)
+	if err != nil {
+		h.sendError(w, "Error checking storage quota limit", err, http.StatusInternalServerError)
+		return
+	}
+
+	// Perform the check and fail if quota is exceeded
+	if currentUsage+totalUploadSize > maxStorage {
+		errorDetails := fmt.Sprintf(
+			"current usage: %d bytes, attempted upload: %d bytes, quota: %d bytes",
+			currentUsage, totalUploadSize, maxStorage,
+		)
+		h.sendError(w, "Storage quota exceeded", fmt.Errorf(errorDetails), http.StatusForbidden)
+		return
+	}
+
+	// 4. Process each file if quota check passes
+	var results []models.UploadResult
 	for _, header := range fileHeaders {
 		result := models.UploadResult{
 			FileName: header.Filename,
@@ -103,9 +109,8 @@ func (h *FileHandler) HandleUploads(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		// Read the file into a variable ONCE to ensure hash and save data are identical.
 		fileData, err := io.ReadAll(file)
-		file.Close() // Close immediately after reading.
+		file.Close() // Close immediately after reading
 		if err != nil {
 			result.Success = false
 			result.Error = "Failed to read file data: " + err.Error()
@@ -129,8 +134,8 @@ func (h *FileHandler) HandleUploads(w http.ResponseWriter, r *http.Request) {
 		var isDuplicate bool
 
 		if existingContent != nil {
+			// File content already exists, just link it to the user
 			isDuplicate = true
-			duplicatesFound++
 			contentID = existingContent.ID
 			err = h.repo.IncrementFileContentReferenceCount(ctx, existingContent.ID)
 			if err != nil {
@@ -139,8 +144,8 @@ func (h *FileHandler) HandleUploads(w http.ResponseWriter, r *http.Request) {
 				results = append(results, result)
 				continue
 			}
-			totalSaved += header.Size
 		} else {
+			// New file content, save it to disk and database
 			isDuplicate = false
 			filePath := filepath.Join(h.storagePath, hashString)
 			err = os.WriteFile(filePath, fileData, 0644)
@@ -156,7 +161,7 @@ func (h *FileHandler) HandleUploads(w http.ResponseWriter, r *http.Request) {
 			}
 			err = h.repo.CreateFileContent(ctx, newContent)
 			if err != nil {
-				os.Remove(filePath)
+				os.Remove(filePath) // Clean up saved file if DB write fails
 				result.Success = false
 				result.Error = "Error creating file content record: " + err.Error()
 				results = append(results, result)
@@ -165,6 +170,7 @@ func (h *FileHandler) HandleUploads(w http.ResponseWriter, r *http.Request) {
 			contentID = newContent.ID
 		}
 
+		// Create the user_file record linking the user to the file content
 		newUserFile := &models.UserFile{
 			UserID:        userID,
 			FileContentID: contentID,
@@ -179,6 +185,7 @@ func (h *FileHandler) HandleUploads(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
+		// Asynchronously index the file for searching
 		go func(fileToProcess *models.UserFile, fileHeader *multipart.FileHeader) {
 			doc := utils.FileDocument{
 				ID:           fileToProcess.ID.String(),
@@ -201,17 +208,16 @@ func (h *FileHandler) HandleUploads(w http.ResponseWriter, r *http.Request) {
 		result.Success = true
 		result.FileID = &newUserFile.ID
 		result.IsDuplicate = isDuplicate
-		totalSize += header.Size
 		results = append(results, result)
 	}
 
+	// 5. Send a summary response to the frontend
 	successCount := 0
 	for _, res := range results {
 		if res.Success {
 			successCount++
 		}
 	}
-
 	response := models.MultipleUploadResponse{
 		Message:      fmt.Sprintf("Processed %d files: %d successful, %d failed", len(fileHeaders), successCount, len(fileHeaders)-successCount),
 		TotalFiles:   len(fileHeaders),
@@ -224,21 +230,20 @@ func (h *FileHandler) HandleUploads(w http.ResponseWriter, r *http.Request) {
 	if successCount == len(fileHeaders) {
 		w.WriteHeader(http.StatusCreated)
 	} else if successCount > 0 {
-		w.WriteHeader(http.StatusPartialContent)
+		w.WriteHeader(http.StatusPartialContent) // Some files succeeded
 	} else {
-		w.WriteHeader(http.StatusBadRequest)
+		w.WriteHeader(http.StatusBadRequest) // All files failed
 	}
 	json.NewEncoder(w).Encode(response)
 }
 
-
-// ListFiles returns all files for a user
 func (h *FileHandler) ListFiles(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	userIDStr := r.URL.Query().Get("user_id")
+	// Extract user ID from JWT token (from Authorization header)
+	userIDStr := r.Header.Get("X-User-ID")
 	if userIDStr == "" {
-		h.sendError(w, "User ID is required", nil, http.StatusBadRequest)
+		h.sendError(w, "User authentication required", nil, http.StatusUnauthorized)
 		return
 	}
 
@@ -416,14 +421,15 @@ func (h *FileHandler) DeleteFile(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// GetStats returns storage statistics
 func (h *FileHandler) GetStats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-
 	userIDStr := r.URL.Query().Get("user_id")
 	if userIDStr == "" {
-		h.sendError(w, "User ID is required", nil, http.StatusBadRequest)
-		return
+		userIDStr = r.Header.Get("X-User-ID")
+		if userIDStr == "" {
+			h.sendError(w, "User ID is required", nil, http.StatusBadRequest)
+			return
+		}
 	}
 
 	userID, err := uuid.Parse(userIDStr)
@@ -564,42 +570,42 @@ func (h *FileHandler) GetPublicFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *FileHandler) TogglePublicLink(w http.ResponseWriter, r *http.Request) {
-    vars := mux.Vars(r)
-    id, err := uuid.Parse(vars["id"])
-    if err != nil {
-        h.sendError(w, "Invalid file ID", err, http.StatusBadRequest)
-        return
-    }
+	vars := mux.Vars(r)
+	id, err := uuid.Parse(vars["id"])
+	if err != nil {
+		h.sendError(w, "Invalid file ID", err, http.StatusBadRequest)
+		return
+	}
 
-    userIDStr := r.Header.Get("X-User-ID")
-    if userIDStr == "" {
-        h.sendError(w, "User authentication required", nil, http.StatusUnauthorized)
-        return
-    }
+	userIDStr := r.Header.Get("X-User-ID")
+	if userIDStr == "" {
+		h.sendError(w, "User authentication required", nil, http.StatusUnauthorized)
+		return
+	}
 
-    userID, err := uuid.Parse(userIDStr)
-    if err != nil {
-        h.sendError(w, "Invalid user ID format", err, http.StatusBadRequest)
-        return
-    }
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		h.sendError(w, "Invalid user ID format", err, http.StatusBadRequest)
+		return
+	}
 
-    var body struct {
-        IsPublic bool `json:"is_public"`
-    }
-    if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-        h.sendError(w, "Invalid request body", err, http.StatusBadRequest)
-        return
-    }
+	var body struct {
+		IsPublic bool `json:"is_public"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		h.sendError(w, "Invalid request body", err, http.StatusBadRequest)
+		return
+	}
 
-    // Use the repo from the handler struct: h.repo
-    if err := h.repo.UpdateSharing(r.Context(), id, userID, body.IsPublic); err != nil {
-        h.sendError(w, "Failed to update sharing status", err, http.StatusForbidden)
-        return
-    }
+	// Use the repo from the handler struct: h.repo
+	if err := h.repo.UpdateSharing(r.Context(), id, userID, body.IsPublic); err != nil {
+		h.sendError(w, "Failed to update sharing status", err, http.StatusForbidden)
+		return
+	}
 
-    w.Header().Set("Content-Type", "application/json")
-    w.WriteHeader(http.StatusOK)
-    json.NewEncoder(w).Encode(map[string]string{"message": "updated"})
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]string{"message": "updated"})
 }
 
 func (h *FileHandler) ServePublicFile(w http.ResponseWriter, r *http.Request) {
@@ -641,46 +647,46 @@ func (h *FileHandler) ServePublicFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *FileHandler) DownloadPublicFile(w http.ResponseWriter, r *http.Request) {
-    ctx := r.Context()
+	ctx := r.Context()
 
-    vars := mux.Vars(r)
-    fileID, err := uuid.Parse(vars["id"])
-    if err != nil {
-        h.sendError(w, "Invalid file ID", err, http.StatusBadRequest)
-        return
-    }
+	vars := mux.Vars(r)
+	fileID, err := uuid.Parse(vars["id"])
+	if err != nil {
+		h.sendError(w, "Invalid file ID", err, http.StatusBadRequest)
+		return
+	}
 
-    // Fetch file but ensure it's public
-    userFile, err := h.repo.GetPublicFile(ctx, fileID) // This method needs to check IsPublic
-    if err != nil {
-        h.sendError(w, "File not found or not publicly accessible", err, http.StatusNotFound)
-        return
-    }
+	// Fetch file but ensure it's public
+	userFile, err := h.repo.GetPublicFile(ctx, fileID) // This method needs to check IsPublic
+	if err != nil {
+		h.sendError(w, "File not found or not publicly accessible", err, http.StatusNotFound)
+		return
+	}
 
-    filePath := filepath.Join(h.storagePath, userFile.Content.SHA256Hash)
+	filePath := filepath.Join(h.storagePath, userFile.Content.SHA256Hash)
 
-    // Check if file content exists on disk
-    if _, err := os.Stat(filePath); os.IsNotExist(err) {
-        h.sendError(w, "File content not found on storage", err, http.StatusNotFound)
-        return
-    }
+	// Check if file content exists on disk
+	if _, err := os.Stat(filePath); os.IsNotExist(err) {
+		h.sendError(w, "File content not found on storage", err, http.StatusNotFound)
+		return
+	}
 
-    // Increment download count in a non-blocking goroutine
-    go func() {
-        _ = h.repo.IncrementDownloadCount(context.Background(), fileID)
-    }()
+	// Increment download count in a non-blocking goroutine
+	go func() {
+		_ = h.repo.IncrementDownloadCount(context.Background(), fileID)
+	}()
 
-    // Set headers for download
-    w.Header().Set("Content-Type", userFile.MimeType)
-    w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", userFile.OriginalName))
-    w.Header().Set("Content-Length", strconv.FormatInt(userFile.Content.Size, 10))
+	// Set headers for download
+	w.Header().Set("Content-Type", userFile.MimeType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"%s\"", userFile.OriginalName))
+	w.Header().Set("Content-Length", strconv.FormatInt(userFile.Content.Size, 10))
 
-    // Serve the file
-    http.ServeFile(w, r, filePath)
+	// Serve the file
+	http.ServeFile(w, r, filePath)
 }
 
 func (h *FileHandler) ListPublicFiles(w http.ResponseWriter, r *http.Request) {
-    ctx := r.Context()
+	ctx := r.Context()
 
 	files, err := h.repo.GetPublicFiles(ctx)
 	if err != nil {
@@ -688,7 +694,7 @@ func (h *FileHandler) ListPublicFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-    w.Header().Set("Content-Type", "application/json")
-    w.WriteHeader(http.StatusOK)
-    json.NewEncoder(w).Encode(files)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(files)
 }

@@ -30,14 +30,14 @@ func main() {
 	// Create repository and handler
 	db := database.GetDB()
 	repo := database.NewPGFileRepository(db)
-    fileHandler := handler.NewFileHandler(repo)
-    internalHandler := handler.NewInternalHandler(repo) 
+	fileHandler := handler.NewFileHandler(repo)
+	internalHandler := handler.NewInternalHandler(repo)
 
-    router := mux.NewRouter()
+	router := mux.NewRouter()
 
-    // --- INTERNAL SERVICE-TO-SERVICE ROUTE ---
-    internalRouter := router.PathPrefix("/internal").Subrouter()
-    internalRouter.HandleFunc("/users/{userID}/storage", internalHandler.GetUserStorageUsage).Methods("GET")
+	// --- INTERNAL SERVICE-TO-SERVICE ROUTE ---
+	internalRouter := router.PathPrefix("/internal").Subrouter()
+	internalRouter.HandleFunc("/users/{userID}/storage", internalHandler.GetUserStorageUsage).Methods("GET")
 	internalRouter.HandleFunc("/files/public", fileHandler.ListPublicFiles).Methods("GET")
 
 	// --- PUBLIC ENDPOINTS (NO AUTH MIDDLEWARE) ---
@@ -69,9 +69,9 @@ func main() {
 	api.HandleFunc("/files/{id}/download", fileHandler.DownloadFile).Methods("GET", "OPTIONS")
 	api.HandleFunc("/files/{id}", fileHandler.DeleteFile).Methods("DELETE", "OPTIONS")
 	api.HandleFunc("/stats", fileHandler.GetStats).Methods("GET", "OPTIONS")
-	
+
 	// Share toggle (owner only)
-    // NOTE: For better organization, this inline function could be moved into your `handler` package.
+	// NOTE: For better organization, this inline function could be moved into your `handler` package.
 	api.HandleFunc("/files/{id}/share", func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		id, err := uuid.Parse(vars["id"])
@@ -104,7 +104,6 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(`{"message":"updated"}`))
 	}).Methods("PATCH", "OPTIONS")
-
 
 	// Start server
 	port := os.Getenv("PORT")

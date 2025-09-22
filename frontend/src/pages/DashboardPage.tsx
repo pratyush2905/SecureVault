@@ -1,29 +1,84 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 import {
-  Box, Typography, Card, CardContent, Switch, Button, CircularProgress,
-  IconButton, Snackbar, Alert, Chip
+  Box,
+  Typography,
+  Card,
+  CardContent,
+  Switch,
+  Button,
+  CircularProgress,
+  IconButton,
+  Snackbar,
+  Alert,
+  Chip,
 } from "@mui/material";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../context/AuthContext";
-import { useAppTheme } from '../context/ThemeContext'; // Import the theme hook
+import { useAppTheme } from "../context/ThemeContext";
+// import FileDocument
 
 // API Services
-import { getUserProfile, updateUserSettings, getUserQuota } from "../api/userService";
-import { getUserFiles, deleteFile, downloadFile, updateFileSharing, type UploadedFile, getStorageStats, type StorageStats } from "../api/uploadService";
+import {
+  getUserProfile,
+  updateUserSettings,
+  getUserQuota,
+} from "../api/userService";
+import {
+  deleteFile,
+  downloadFile,
+  updateFileSharing,
+  type UploadedFile,
+  getStorageStats,
+  type StorageStats,
+  getUserFiles,
+} from "../api/uploadService";
+import { searchFiles, getFilterOptions } from "../api/searchService";
+import type {
+  SearchResponse,
+  FilterOptions,
+  SearchFilters,
+  FileDocument,
+} from "../api/searchService";
 
 // Components
-import SearchComponent from "../components/SearchComponent";
 import FileUpload from "../components/FileUpload";
 import RateLimitToast from "../components/RateLimitToast";
+import EnhancedSearch from "../components/EnhancedSearch";
 
 // Utils & Icons
 import { formatFileSize } from "../utils/formatSize";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import LinkIcon from "@mui/icons-material/Link";
-import LinkOffIcon from '@mui/icons-material/LinkOff';
+import LinkOffIcon from "@mui/icons-material/LinkOff";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DeleteIcon from "@mui/icons-material/Delete";
+
+// Helper function to get file size safely
+const getFileSize = (file: UploadedFile | FileDocument): number => {
+  if (
+    'content' in file &&
+    file.content &&
+    typeof file.content === 'object' &&
+    'size' in file.content
+  ) {
+    return (file.content as { size: number }).size;
+  } else if ('size' in file) {
+    return file.size;
+  }
+  return 0;
+};
+
+
+// Helper function to check if file belongs to current user
+const isFileOwnedByUser = (file: UploadedFile | FileDocument, userId?: string): boolean => {
+  if ('user_id' in file) {
+    return file.user_id === userId;
+  }
+  // For UploadedFile type, we need to check differently if it doesn't have user_id
+  // Assuming UploadedFile has a user property or we need to handle it differently
+  return true; // Default to true if we can't determine ownership
+};
 
 const DashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -33,7 +88,17 @@ const DashboardPage: React.FC = () => {
   // --- STATE ---
   const [copiedFileId, setCopiedFileId] = useState<string | null>(null);
   const [snackbarOpen, setSnackbarOpen] = useState(false);
-  const [rateLimitError, setRateLimitError] = useState<{ open: boolean; retryAfter: number | null }>({ open: false, retryAfter: null });
+  const [snackbarMessage, setSnackbarMessage] = useState("");
+  const [snackbarSeverity, setSnackbarSeverity] = useState<"success" | "error">(
+    "success"
+  );
+  const [rateLimitError, setRateLimitError] = useState<{
+    open: boolean;
+    retryAfter: number | null;
+  }>({ open: false, retryAfter: null });
+  const [searchTerm, setSearchTerm] = useState("");
+  const [filters, setFilters] = useState<SearchFilters>({});
+  const [isSearching, setIsSearching] = useState(false);
 
   // --- API Error Handler ---
   const handleApiError = (error: unknown) => {
@@ -46,24 +111,61 @@ const DashboardPage: React.FC = () => {
   };
 
   // --- QUERIES ---
-  const { data: profile, isLoading: isProfileLoading, error: profileError } = useQuery({ queryKey: ["profile"], queryFn: getUserProfile });
-  const { data: quota, isLoading: isQuotaLoading, error: quotaError } = useQuery({ queryKey: ["quota"], queryFn: getUserQuota });
-  const { data: files = [], isLoading: filesLoading, error: filesError } = useQuery({ queryKey: ["files"], queryFn: getUserFiles });
-  
-  // NEW QUERY for storage savings stats
-  const { data: storageStats, isLoading: isStatsLoading, error: storageStatsError } = useQuery<StorageStats>({
+  const {
+    data: profile,
+    isLoading: isProfileLoading,
+    error: profileError,
+  } = useQuery({ queryKey: ["profile"], queryFn: getUserProfile });
+  const {
+    data: quota,
+    isLoading: isQuotaLoading,
+    error: quotaError,
+  } = useQuery({ queryKey: ["quota"], queryFn: getUserQuota });
+  const {
+    data: storageStats,
+    isLoading: isStatsLoading,
+    error: storageStatsError,
+  } = useQuery<StorageStats>({
     queryKey: ["storageStats"],
     queryFn: getStorageStats,
   });
 
+  // Regular files query (no search)
+  const {
+    data: regularFiles = [],
+    isLoading: areRegularFilesLoading,
+    error: regularFilesError,
+  } = useQuery({
+    queryKey: ["files"],
+    queryFn: getUserFiles,
+    enabled: !isSearching, // Only fetch when not searching
+  });
+
+  // Filter options query
+  const { data: filterOptions, isLoading: areOptionsLoading } = useQuery({
+    queryKey: ["filterOptions"],
+    queryFn: getFilterOptions,
+  });
+
+  // Search query - manually triggered
+  const [searchResults, setSearchResults] = useState<SearchResponse | null>(
+    null
+  );
+  const [isSearchLoading, setIsSearchLoading] = useState(false);
+
+  // --- Error Handling Effects for Queries ---
+  useEffect(() => {
+    if (profileError) handleApiError(profileError);
+  }, [profileError]);
+  useEffect(() => {
+    if (quotaError) handleApiError(quotaError);
+  }, [quotaError]);
   useEffect(() => {
     if (storageStatsError) handleApiError(storageStatsError);
   }, [storageStatsError]);
-  
-  // --- Error Handling Effects for Queries ---
-  useEffect(() => { if (profileError) handleApiError(profileError); }, [profileError]);
-  useEffect(() => { if (quotaError) handleApiError(quotaError); }, [quotaError]);
-  useEffect(() => { if (filesError) handleApiError(filesError); }, [filesError]);
+  useEffect(() => {
+    if (regularFilesError) handleApiError(regularFilesError);
+  }, [regularFilesError]);
 
   // --- MUTATIONS ---
   const settingsMutation = useMutation({
@@ -75,47 +177,98 @@ const DashboardPage: React.FC = () => {
   const deleteMutation = useMutation({
     mutationFn: deleteFile,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['quota'] });
-      queryClient.invalidateQueries({ queryKey: ['files'] });
-      queryClient.invalidateQueries({ queryKey: ['storageStats'] });
+      queryClient.invalidateQueries({ queryKey: ["quota"] });
+      queryClient.invalidateQueries({ queryKey: ["files"] });
+      queryClient.invalidateQueries({ queryKey: ["storageStats"] });
+      setSearchResults(null); // Clear search results to refetch
+      setSnackbarMessage("File deleted successfully!");
+      setSnackbarSeverity("success");
+      setSnackbarOpen(true);
     },
-    onError: handleApiError,
+    onError: (error) => {
+      handleApiError(error);
+      setSnackbarMessage("Failed to delete file");
+      setSnackbarSeverity("error");
+      setSnackbarOpen(true);
+    },
   });
 
   const togglePublicMutation = useMutation({
     mutationFn: updateFileSharing,
     onMutate: async (variables) => {
-      await queryClient.cancelQueries({ queryKey: ['files'] });
-      const previousFiles = queryClient.getQueryData<UploadedFile[]>(['files']);
-      queryClient.setQueryData<UploadedFile[]>(['files'], (old = []) =>
-        old.map(file => file.id === variables.fileId ? { ...file, is_public: variables.isPublic } : file)
+      await queryClient.cancelQueries({ queryKey: ["files"] });
+      const previousFiles = queryClient.getQueryData<UploadedFile[]>(["files"]);
+      queryClient.setQueryData<UploadedFile[]>(["files"], (old = []) =>
+        old.map((file) =>
+          file.id === variables.fileId
+            ? { ...file, is_public: variables.isPublic }
+            : file
+        )
       );
       return { previousFiles };
     },
     onError: (err, variables, context) => {
-      if (context?.previousFiles) queryClient.setQueryData(['files'], context.previousFiles);
+      if (context?.previousFiles)
+        queryClient.setQueryData(["files"], context.previousFiles);
       handleApiError(err);
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['files'] });
+      queryClient.invalidateQueries({ queryKey: ["files"] });
+      setSearchResults(null); // Clear search results to refetch
     },
   });
 
   // --- HANDLERS ---
   const handleToggleTheme = () => {
-    const newTheme = mode === 'light' ? 'dark' : 'light';
+    const newTheme = mode === "light" ? "dark" : "light";
     toggleTheme();
     if (profile) {
       settingsMutation.mutate({ ...profile.settings, theme: newTheme });
     }
   };
-  
-  const handleDeleteFile = (fileId: string) => {
-    if (window.confirm("Are you sure you want to delete this file permanently?")) {
-        deleteMutation.mutate(fileId);
+
+  const handleSearch = async () => {
+    if (!searchTerm && Object.keys(filters).length === 0) {
+      // If no search term or filters, show all files
+      setIsSearching(false);
+      setSearchResults(null);
+      return;
+    }
+
+    setIsSearching(true);
+    setIsSearchLoading(true);
+    try {
+      const results = await searchFiles({ query: searchTerm, ...filters });
+      setSearchResults(results);
+    } catch (error) {
+      console.error("Search error:", error);
+      setSnackbarMessage("Search failed");
+      setSnackbarSeverity("error");
+      setSnackbarOpen(true);
+    } finally {
+      setIsSearchLoading(false);
     }
   };
-  
+
+  const handleClearSearch = () => {
+    setSearchTerm("");
+    setFilters({});
+    setIsSearching(false);
+    setSearchResults(null);
+  };
+
+  const handleDeleteFile = async (fileId: string) => {
+    if (
+      window.confirm("Are you sure you want to delete this file permanently?")
+    ) {
+      try {
+        await deleteMutation.mutateAsync(fileId);
+      } catch (error: any) {
+        console.error("Delete error details:", error);
+      }
+    }
+  };
+
   const handleTogglePublic = (fileId: string, currentStatus: boolean) => {
     togglePublicMutation.mutate({ fileId, isPublic: !currentStatus });
   };
@@ -124,21 +277,47 @@ const DashboardPage: React.FC = () => {
     const publicUrl = `http://localhost:8080/public/download/${fileId}`;
     navigator.clipboard.writeText(publicUrl);
     setCopiedFileId(fileId);
+    setSnackbarMessage("Link copied to clipboard!");
+    setSnackbarSeverity("success");
     setSnackbarOpen(true);
   };
 
   const handleLogout = () => {
     logout();
   };
+
   useEffect(() => {
     if (profile && profile.settings.theme !== mode) {
       toggleTheme();
     }
   }, [profile, mode, toggleTheme]);
 
-  // Update loading check to include isStatsLoading
-  if (isProfileLoading || isQuotaLoading || isStatsLoading) {
-    return ( <Box display="flex" justifyContent="center" alignItems="center" height="100vh"><CircularProgress /></Box> );
+  // Determine which files to display
+  const displayFiles = isSearching
+    ? searchResults?.results || []
+    : regularFiles || [];
+
+  const isLoading = isSearching ? isSearchLoading : areRegularFilesLoading;
+  const totalCount = isSearching
+    ? searchResults?.total || 0
+    : regularFiles?.length || 0;
+
+  if (
+    isProfileLoading ||
+    isQuotaLoading ||
+    isStatsLoading ||
+    areOptionsLoading
+  ) {
+    return (
+      <Box
+        display="flex"
+        justifyContent="center"
+        alignItems="center"
+        height="100vh"
+      >
+        <CircularProgress />
+      </Box>
+    );
   }
 
   return (
@@ -149,35 +328,50 @@ const DashboardPage: React.FC = () => {
         retryAfter={rateLimitError.retryAfter}
       />
 
-      <Typography variant="h4" mb={3}>Welcome, {profile?.full_name || user?.name}!</Typography>
+      <Typography variant="h4" mb={3}>
+        Welcome, {profile?.full_name || user?.name}!
+      </Typography>
 
-      <Box display="flex" flexDirection={{ xs: 'column', md: 'row' }} gap={2} mb={3}>
+      <Box
+        display="flex"
+        flexDirection={{ xs: "column", md: "row" }}
+        gap={2}
+        mb={3}
+      >
         <Card sx={{ flex: 1 }}>
           <CardContent>
             <Typography variant="h6">Storage Stats</Typography>
-            <Typography>Total Used: {formatFileSize(quota?.used_storage_bytes || 0)}</Typography>
-            <Typography>Max Storage: {formatFileSize(quota?.max_storage_bytes || 0)}</Typography>
+            <Typography>
+              Total Used: {formatFileSize(quota?.used_storage_bytes || 0)}
+            </Typography>
+            <Typography>
+              Max Storage: {formatFileSize(quota?.max_storage_bytes || 0)}
+            </Typography>
             <Typography>
               Usage:
-              {quota && quota.usage_percentage > 0 && quota.usage_percentage < 0.01
-                ? ' < 0.01%'
+              {quota &&
+              quota.usage_percentage > 0 &&
+              quota.usage_percentage < 0.01
+                ? " < 0.01%"
                 : ` ${quota?.usage_percentage?.toFixed(2) || 0}%`}
             </Typography>
           </CardContent>
         </Card>
 
-        {/* NEW STORAGE SAVINGS CARD */}
         <Card sx={{ flex: 1 }}>
           <CardContent>
             <Typography variant="h6">Storage Savings</Typography>
             <Typography color="text.secondary">
-              Original Size: {formatFileSize(storageStats?.original_storage || 0)}
+              Original Size:{" "}
+              {formatFileSize(storageStats?.original_storage || 0)}
             </Typography>
             <Typography color="text.secondary">
-              Actual Used: {formatFileSize(storageStats?.total_storage_used || 0)}
+              Actual Used:{" "}
+              {formatFileSize(storageStats?.total_storage_used || 0)}
             </Typography>
-            <Typography color="success.main" sx={{ mt: 1, fontWeight: 'bold' }}>
-              You've Saved: {formatFileSize(storageStats?.storage_saved || 0)} ({storageStats?.storage_saved_percent?.toFixed(1) || 0}%)
+            <Typography color="success.main" sx={{ mt: 1, fontWeight: "bold" }}>
+              You've Saved: {formatFileSize(storageStats?.storage_saved || 0)} (
+              {storageStats?.storage_saved_percent?.toFixed(1) || 0}%)
             </Typography>
           </CardContent>
         </Card>
@@ -185,82 +379,181 @@ const DashboardPage: React.FC = () => {
         <Card sx={{ flex: 1 }}>
           <CardContent>
             <Typography variant="h6">Settings</Typography>
-            <Box display="flex" justifyContent="space-between" alignItems="center" mt={1}>
+            <Box
+              display="flex"
+              justifyContent="space-between"
+              alignItems="center"
+              mt={1}
+            >
               <Typography>Dark Mode</Typography>
-              <Switch 
-                checked={mode === "dark"} 
-                onChange={handleToggleTheme} 
+              <Switch
+                checked={mode === "dark"}
+                onChange={handleToggleTheme}
                 disabled={settingsMutation.isPending}
               />
             </Box>
           </CardContent>
         </Card>
       </Box>
-      
-      <SearchComponent/>
-      
-      <Box mt={4}><FileUpload /></Box>
+
+      <EnhancedSearch
+        searchTerm={searchTerm}
+        setSearchTerm={setSearchTerm}
+        filters={filters}
+        setFilters={setFilters}
+        filterOptions={filterOptions}
+        onSearch={handleSearch}
+        onClear={handleClearSearch}
+        isLoading={isSearchLoading}
+        // isSearchActive={isSearching}
+      />
 
       <Box mt={4}>
-        <Typography variant="h6" mb={2}>Your Files</Typography>
-        {filesLoading ? ( <CircularProgress /> ) : files && files.length > 0 ? (
+        <FileUpload />
+      </Box>
+
+      <Box mt={4}>
+        <Typography variant="h6" mb={2}>
+          {isSearching ? "Search Results" : "Your Files"}
+          {` (${totalCount} found)`}
+        </Typography>
+        {isLoading ? (
+          <CircularProgress />
+        ) : displayFiles.length > 0 ? (
           <Box overflow="auto">
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr>
-                  <th style={{ textAlign: "left", padding: "8px" }}>File Name</th>
+                  <th style={{ textAlign: "left", padding: "8px" }}>
+                    File Name
+                  </th>
                   <th style={{ textAlign: "right", padding: "8px" }}>Size</th>
-                  <th style={{ textAlign: "left", padding: "8px" }}>Uploaded At</th>
-                  <th style={{ textAlign: "center", padding: "8px" }}>Actions</th>
+                  <th style={{ textAlign: "left", padding: "8px" }}>
+                    Uploaded At
+                  </th>
+                  <th style={{ textAlign: "center", padding: "8px" }}>
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {files.map((file) => (
-                  <tr key={file.id} style={{ borderBottom: "1px solid #ddd" }}>
-                    <td style={{ padding: "8px" }}>
-                      <Box display="flex" alignItems="center" gap={1}>
-                        {file.original_name}
-                        {file.is_public && <Chip label="Public" color="success" size="small" variant="outlined" />}
-                      </Box>
-                    </td>
-                    <td style={{ padding: "8px", textAlign: "right" }}>{formatFileSize(file.content.size)}</td>
-                    <td style={{ padding: "8px" }}>{new Date(file.uploaded_at).toLocaleString()}</td>
-                    <td style={{ padding: "8px", textAlign: "center" }}>
-                      <IconButton size="small" title="Download" onClick={() => downloadFile(file.id, file.original_name)}><FileDownloadIcon /></IconButton>
-                      <IconButton
-                        size="small"
-                        title={file.is_public ? "Make Private" : "Make Public"}
-                        onClick={() => handleTogglePublic(file.id, file.is_public || false)}
-                        color={file.is_public ? "primary" : "default"}
-                      >
-                        {file.is_public ? <LinkOffIcon /> : <LinkIcon />}
-                      </IconButton>
-                      {file.is_public && (
-                        <IconButton size="small" title="Copy public link" onClick={() => handleCopyLink(file.id)}><ContentCopyIcon /></IconButton>
-                      )}
-                      <IconButton
-                        size="small"
-                        onClick={() => handleDeleteFile(file.id)}
-                        title="Delete File"
-                        color="error"
-                        disabled={deleteMutation.isPending && deleteMutation.variables === file.id}
-                      >
-                        {deleteMutation.isPending && deleteMutation.variables === file.id ? <CircularProgress size={20} /> : <DeleteIcon />}
-                      </IconButton>
-                    </td>
-                  </tr>
-                ))}
+                {displayFiles.map((file) => {
+                  const isOwned = isFileOwnedByUser(file, user?.id);
+                  const fileSize = getFileSize(file);
+                  
+                  return (
+                    <tr key={file.id} style={{ borderBottom: "1px solid #ddd" }}>
+                      <td style={{ padding: "8px" }}>
+                        <Box display="flex" alignItems="center" gap={1}>
+                          {file.original_name}
+                          {file.is_public && (
+                            <Chip
+                              label="Public"
+                              color="success"
+                              size="small"
+                              variant="outlined"
+                            />
+                          )}
+                          {!isOwned && (
+                            <Chip
+                              label="Shared"
+                              color="info"
+                              size="small"
+                              variant="outlined"
+                            />
+                          )}
+                        </Box>
+                      </td>
+                      <td style={{ padding: "8px", textAlign: "right" }}>
+                        {formatFileSize(fileSize)}
+                      </td>
+                      <td style={{ padding: "8px" }}>
+                        {new Date(file.uploaded_at).toLocaleString()}
+                      </td>
+                      <td style={{ padding: "8px", textAlign: "center" }}>
+                        <IconButton
+                          size="small"
+                          title="Download"
+                          onClick={() =>
+                            downloadFile(file.id, file.original_name)
+                          }
+                          disabled={!isOwned}
+                        >
+                          <FileDownloadIcon />
+                        </IconButton>
+                        <IconButton
+                          size="small"
+                          title={file.is_public ? "Make Private" : "Make Public"}
+                          onClick={() =>
+                            handleTogglePublic(file.id, file.is_public || false)
+                          }
+                          color={file.is_public ? "primary" : "default"}
+                          disabled={!isOwned}
+                        >
+                          {file.is_public ? <LinkOffIcon /> : <LinkIcon />}
+                        </IconButton>
+                        {file.is_public && (
+                          <IconButton
+                            size="small"
+                            title="Copy public link"
+                            onClick={() => handleCopyLink(file.id)}
+                          >
+                            <ContentCopyIcon />
+                          </IconButton>
+                        )}
+                        <IconButton
+                          size="small"
+                          onClick={() => handleDeleteFile(file.id)}
+                          title="Delete File"
+                          color="error"
+                          disabled={
+                            (deleteMutation.isPending &&
+                              deleteMutation.variables === file.id) ||
+                            !isOwned
+                          }
+                        >
+                          {deleteMutation.isPending &&
+                          deleteMutation.variables === file.id ? (
+                            <CircularProgress size={20} />
+                          ) : (
+                            <DeleteIcon />
+                          )}
+                        </IconButton>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </Box>
-        ) : ( <Typography>No files uploaded yet.</Typography> )}
+        ) : (
+          <Typography>
+            {isSearching
+              ? "No files found matching your criteria."
+              : "No files uploaded yet."}
+          </Typography>
+        )}
       </Box>
 
-      <Snackbar open={snackbarOpen} autoHideDuration={2000} onClose={() => setSnackbarOpen(false)}>
-        <Alert severity="success" onClose={() => setSnackbarOpen(false)}>Link copied to clipboard!</Alert>
+      <Snackbar
+        open={snackbarOpen}
+        autoHideDuration={2000}
+        onClose={() => setSnackbarOpen(false)}
+      >
+        <Alert
+          severity={snackbarSeverity}
+          onClose={() => setSnackbarOpen(false)}
+        >
+          {snackbarMessage}
+        </Alert>
       </Snackbar>
 
-      <Button variant="contained" color="secondary" onClick={handleLogout} sx={{ mt: 3 }}>
+      <Button
+        variant="contained"
+        color="secondary"
+        onClick={handleLogout}
+        sx={{ mt: 3 }}
+      >
         Logout
       </Button>
     </Box>

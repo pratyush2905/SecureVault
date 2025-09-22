@@ -207,27 +207,28 @@ func (r *AdminRepository) GetUserStats() (*models.UserStats, error) {
 
 func (r *AdminRepository) GetFileStats() (*models.FileStats, error) {
 	query := `SELECT 
-		COUNT(DISTINCT uf.id) as total_files,
-		COALESCE(SUM(fc.size), 0) as total_size,
-		COUNT(DISTINCT fc.id) as unique_files,
-		COALESCE(SUM(fc.size * (fc.reference_count - 1)), 0) as storage_saved
-		FROM user_files uf
-		JOIN file_contents fc ON uf.file_content_id = fc.id`
+        COUNT(DISTINCT uf.id) as total_files,
+        COALESCE(SUM(fc.size), 0) as total_actual_storage,
+        COUNT(DISTINCT fc.id) as unique_files,
+        COALESCE(SUM(fc.size * (fc.reference_count - 1)), 0) as storage_saved
+        FROM user_files uf
+        JOIN file_contents fc ON uf.file_content_id = fc.id`
 
 	var stats models.FileStats
-	var totalSize, storageSaved int64
-	err := r.db.QueryRow(query).Scan(&stats.TotalFiles, &totalSize,
+	var totalActualStorage, storageSaved int64
+
+	err := r.db.QueryRow(query).Scan(&stats.TotalFiles, &totalActualStorage,
 		&stats.UniqueFiles, &storageSaved)
 	if err != nil {
 		return nil, err
 	}
 
-	stats.TotalSize = totalSize
+	stats.TotalSize = totalActualStorage + storageSaved // Total hypothetical size
 	stats.StorageSaved = storageSaved
 
-	// Avoid division by zero
-	if totalSize > 0 {
-		stats.DeduplicationRate = float64(storageSaved) / float64(totalSize) * 100
+	// Calculate deduplication rate
+	if stats.TotalSize > 0 {
+		stats.DeduplicationRate = float64(storageSaved) / float64(stats.TotalSize) * 100
 		stats.StorageSavedPercent = stats.DeduplicationRate
 	} else {
 		stats.DeduplicationRate = 0
@@ -241,7 +242,7 @@ func (r *AdminRepository) GetSystemStats() (*models.SystemStats, error) {
 	var stats models.SystemStats
 	stats.LastUpdated = time.Now()
 
-	// --- User Stats ---
+	// User stats (this part is correct)
 	userQuery := `
         SELECT 
             COUNT(*) AS total_users,
@@ -255,49 +256,53 @@ func (r *AdminRepository) GetSystemStats() (*models.SystemStats, error) {
 	stats.Users.InactiveUsers = stats.Users.TotalUsers - stats.Users.ActiveUsers
 	stats.Users.RegularUsers = stats.Users.TotalUsers - stats.Users.AdminUsers
 
-	// --- File & Storage Stats ---
+	// File stats with correct storage calculations
 	fileQuery := `
         SELECT 
             COUNT(uf.id) as total_files, 
             COUNT(DISTINCT uf.file_content_id) as unique_files,
-            COALESCE(SUM(fc.size), 0) as total_original_size,
+            COALESCE(SUM(fc.size), 0) as total_actual_storage,
+            COALESCE(SUM(fc.size * (fc.reference_count - 1)), 0) as storage_saved,
             COALESCE(AVG(fc.size), 0) as average_file_size
         FROM user_files uf
         JOIN file_contents fc ON uf.file_content_id = fc.id`
-	var totalOriginalSize sql.NullInt64
-	var averageFileSize sql.NullFloat64 // <-- Use NullFloat64 to handle decimals and NULLs
+
+	var totalActualStorage, storageSaved sql.NullInt64
+	var averageFileSize sql.NullFloat64
 
 	err = r.db.QueryRow(fileQuery).Scan(
 		&stats.Files.TotalFiles,
 		&stats.Files.UniqueFiles,
-		&totalOriginalSize,
-		&averageFileSize, // <-- Scan into the NullFloat64
+		&totalActualStorage,
+		&storageSaved,
+		&averageFileSize,
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	// Assign the values, checking if they were NULL
-	if totalOriginalSize.Valid {
-		stats.Files.TotalSize = totalOriginalSize.Int64
+	if totalActualStorage.Valid {
+		stats.Storage.TotalStorageUsed = totalActualStorage.Int64
+	}
+	if storageSaved.Valid {
+		stats.Storage.TotalStorageSaved = storageSaved.Int64
 	}
 	if averageFileSize.Valid {
 		stats.Storage.AverageFileSize = averageFileSize.Float64
 	}
 
-	// Deduplication and savings calculations
-	storageUsedQuery := `SELECT COALESCE(SUM(size), 0) FROM file_contents`
-	err = r.db.QueryRow(storageUsedQuery).Scan(&stats.Storage.TotalStorageUsed)
-	if err != nil {
-		return nil, err
-	}
+	// Calculate total hypothetical size (what would be used without deduplication)
+	totalHypotheticalSize := stats.Storage.TotalStorageUsed + stats.Storage.TotalStorageSaved
+	stats.Files.TotalSize = totalHypotheticalSize
 
-	stats.Storage.TotalStorageSaved = stats.Files.TotalSize - stats.Storage.TotalStorageUsed
-	if stats.Files.TotalSize > 0 {
-		percentage := (float64(stats.Storage.TotalStorageSaved) / float64(stats.Files.TotalSize)) * 100
-		stats.Files.StorageSavedPercent = percentage
-		// stats.Files.StorageSavedPercent = (float64(stats.Storage.TotalStorageSaved) / float64(stats.Files.TotalSize)) * 100
-		stats.Storage.DeduplicationRate = percentage
+	// Calculate deduplication rate
+	if totalHypotheticalSize > 0 {
+		deduplicationRate := (float64(stats.Storage.TotalStorageSaved) / float64(totalHypotheticalSize)) * 100
+		stats.Files.StorageSavedPercent = deduplicationRate
+		stats.Storage.DeduplicationRate = deduplicationRate
+	} else {
+		stats.Files.StorageSavedPercent = 0
+		stats.Storage.DeduplicationRate = 0
 	}
 
 	return &stats, nil

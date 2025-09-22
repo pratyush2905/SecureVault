@@ -1,10 +1,9 @@
-// src/contexts/AuthContext.tsx
-
 import React, { createContext, useState, useContext, useEffect } from "react";
 import type { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import * as authService from "../api/authService";
 import type { LoginCredentials, User as AuthUser } from "../api/authService";
+
 interface AuthContextType {
   isAuthenticated: boolean;
   user: AuthUser | null;
@@ -42,6 +41,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     initializeAuth();
   }, [token]);
+
+  useEffect(() => {
+    const handleAuthError = () => {
+      logout();
+    };
+    
+    window.addEventListener('auth-error', handleAuthError);
+    
+    return () => {
+      window.removeEventListener('auth-error', handleAuthError);
+    };
+  }, []);
+
   const login = async (credentials: LoginCredentials): Promise<void> => {
     const { token: newToken, user: newUser } = await authService.login(
       credentials
@@ -57,6 +69,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       navigate("/dashboard");
     }
   };
+
   const logout = () => {
     localStorage.removeItem("token");
     setToken(null);

@@ -30,6 +30,7 @@ type SearchRequest struct {
 	Uploader  string    `json:"uploader" form:"uploader"`
 	Page      int       `json:"page" form:"page" default:"1"`
 	PageSize  int       `json:"page_size" form:"page_size" default:"20"`
+	Tags 	[]string  `json:"tags" form:"tags[]"`
 }
 
 type SearchResponse struct {

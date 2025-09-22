@@ -26,6 +26,7 @@ type FileRepository interface {
 	GetPublicFile(ctx context.Context, fileID uuid.UUID) (*models.UserFile, error)
 	GetUserStorageUsage(ctx context.Context, userID uuid.UUID) (int64, error)
 	GetStorageStats(ctx context.Context, userID uuid.UUID) (*models.StatsResponse, error)
+	GetUserQuotaLimit(ctx context.Context, userID uuid.UUID) (int64, error)
 }
 
 type PGFileRepository struct {
@@ -131,7 +132,7 @@ func (r *PGFileRepository) GetStorageStats(ctx context.Context, userID uuid.UUID
 	if err != nil {
 		return nil, fmt.Errorf("failed to calculate actual used storage: %w", err)
 	}
-	
+
 	actualUsedInt := int64(actualUsed)
 	storageSaved := originalStorage - actualUsedInt
 	var storageSavedPercent float64
@@ -180,13 +181,14 @@ func (r *PGFileRepository) GetUserFileByID(ctx context.Context, id uuid.UUID) (*
 }
 
 func (r *PGFileRepository) GetUserFiles(ctx context.Context, userID uuid.UUID) ([]*models.UserFile, error) {
-	query := `SELECT uf.id, uf.user_id, uf.file_content_id, uf.original_name, 
-                     uf.mime_type, uf.uploaded_at, uf.is_public, uf.download_count,
-	                 fc.sha256_hash, fc.size
-	          FROM user_files uf
-	          JOIN file_contents fc ON uf.file_content_id = fc.id
-	          WHERE uf.user_id = $1
-	          ORDER BY uf.uploaded_at DESC`
+	query := `SELECT 
+        uf.id, uf.user_id, uf.file_content_id, uf.original_name, 
+        uf.mime_type, uf.uploaded_at, uf.is_public, uf.download_count,
+        fc.id as content_id, fc.sha256_hash, fc.size, fc.created_at as content_created_at, fc.reference_count
+    FROM user_files uf
+    JOIN file_contents fc ON uf.file_content_id = fc.id
+    WHERE uf.user_id = $1
+    ORDER BY uf.uploaded_at DESC`
 
 	rows, err := r.db.Query(ctx, query, userID)
 	if err != nil {
@@ -208,8 +210,11 @@ func (r *PGFileRepository) GetUserFiles(ctx context.Context, userID uuid.UUID) (
 			&userFile.UploadedAt,
 			&userFile.IsPublic,
 			&userFile.DownloadCount,
+			&content.ID, // Fixed: scan content ID
 			&content.SHA256Hash,
 			&content.Size,
+			&content.CreatedAt, // Fixed: scan content created_at
+			&content.ReferenceCount,
 		)
 
 		if err != nil {
@@ -223,62 +228,63 @@ func (r *PGFileRepository) GetUserFiles(ctx context.Context, userID uuid.UUID) (
 	return files, nil
 }
 
-func (r *PGFileRepository) DeleteUserFile(ctx context.Context, id uuid.UUID, userID uuid.UUID) (string, bool, error) {
-	// Use a transaction to guarantee atomicity of user_files deletion and reference_count update
-	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{})
+func (r *PGFileRepository) DeleteUserFile(ctx context.Context, fileID, userID uuid.UUID) (string, bool, error) {
+	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("could not begin transaction: %w", err)
 	}
+	defer tx.Rollback(ctx) // Rollback on any error
 
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback(ctx)
-		}
-	}()
-
-	// Lock the user_file row and fetch content id and hash
-	var contentID uuid.UUID
-	var contentHash string
-	qSel := `SELECT uf.file_content_id, fc.sha256_hash
-             FROM user_files uf
-             JOIN file_contents fc ON fc.id = uf.file_content_id
-             WHERE uf.id = $1 AND uf.user_id = $2
-             FOR UPDATE`
-	if err = tx.QueryRow(ctx, qSel, id, userID).Scan(&contentID, &contentHash); err != nil {
+	// 1. Find the file to get its content_id and verify ownership
+	var fileContentID uuid.UUID
+	var ownerID uuid.UUID
+	err = tx.QueryRow(ctx, "SELECT user_id, file_content_id FROM user_files WHERE id = $1", fileID).Scan(&ownerID, &fileContentID)
+	if err != nil {
 		if err == pgx.ErrNoRows {
-			return "", false, fmt.Errorf("file not found or access denied")
+			return "", false, fmt.Errorf("file not found")
 		}
 		return "", false, err
 	}
 
-	// Delete the user_files row (ownership enforced by WHERE)
-	qDelUF := `DELETE FROM user_files WHERE id = $1 AND user_id = $2`
-	if _, err = tx.Exec(ctx, qDelUF, id, userID); err != nil {
-		return "", false, err
+	if ownerID != userID {
+		return "", false, fmt.Errorf("access denied: user does not own this file")
 	}
 
-	// Decrement reference_count and check remaining
+	// 2. Delete the user's reference to the file
+	_, err = tx.Exec(ctx, "DELETE FROM user_files WHERE id = $1", fileID)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to delete user_file record: %w", err)
+	}
+
+	// 3. Decrement the reference count on the shared file content
 	var newRefCount int
-	qDec := `UPDATE file_contents SET reference_count = reference_count - 1 WHERE id = $1 RETURNING reference_count`
-	if err = tx.QueryRow(ctx, qDec, contentID).Scan(&newRefCount); err != nil {
-		return "", false, err
+	var contentHash string
+	updateQuery := `
+		UPDATE file_contents 
+		SET reference_count = reference_count - 1 
+		WHERE id = $1 
+		RETURNING reference_count, sha256_hash`
+	err = tx.QueryRow(ctx, updateQuery, fileContentID).Scan(&newRefCount, &contentHash)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to decrement reference_count: %w", err)
 	}
 
-	removedContent := false
+	// 4. If reference count is zero, delete the content record and the physical file
+	contentWasRemoved := false
 	if newRefCount <= 0 {
-		// Remove file_contents row
-		qDelFC := `DELETE FROM file_contents WHERE id = $1`
-		if _, err = tx.Exec(ctx, qDelFC, contentID); err != nil {
-			return "", false, err
+		_, err = tx.Exec(ctx, "DELETE FROM file_contents WHERE id = $1", fileContentID)
+		if err != nil {
+			return "", false, fmt.Errorf("failed to delete file_contents record: %w", err)
 		}
-		removedContent = true
+		contentWasRemoved = true
 	}
 
+	// 5. If all steps succeeded, commit the transaction
 	if err = tx.Commit(ctx); err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("transaction commit failed: %w", err)
 	}
 
-	return contentHash, removedContent, nil
+	return contentHash, contentWasRemoved, nil
 }
 
 func (r *PGFileRepository) IncrementDownloadCount(ctx context.Context, id uuid.UUID) error {
@@ -388,4 +394,17 @@ func (r *PGFileRepository) GetPublicFile(ctx context.Context, fileID uuid.UUID) 
 
 	userFile.Content = &content
 	return &userFile, nil
+}
+
+func (r *PGFileRepository) GetUserQuotaLimit(ctx context.Context, userID uuid.UUID) (int64, error) {
+	query := `SELECT max_storage_bytes FROM user_quotas WHERE user_id = $1`
+	var maxStorage int64
+	err := r.db.QueryRow(ctx, query, userID).Scan(&maxStorage)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return 0, fmt.Errorf("quota not found for user %s", userID)
+		}
+		return 0, err
+	}
+	return maxStorage, nil
 }

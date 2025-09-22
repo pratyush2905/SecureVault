@@ -81,19 +81,19 @@ func (r *UserRepository) GetUserQuota(userID uuid.UUID) (*models.UserQuota, erro
 	query := `SELECT user_id, max_storage_bytes, used_storage_bytes, updated_at 
               FROM user_quotas WHERE user_id = $1`
 
-	var quota models.UserQuota
+    var quota models.UserQuota
 	err := r.db.QueryRow(query, userID).Scan(
 		&quota.UserID, &quota.MaxStorageBytes, &quota.UsedStorageBytes,
 		&quota.UpdatedAt, // Only scan updated_at, not created_at
 	)
 
-	if err != nil {
+    if err != nil {
 		log.Printf("DEBUG: Database query failed: %v", err)
-		return nil, err
-	}
+        return nil, err
+    }
 
 	log.Printf("DEBUG: Quota found: %+v", quota)
-	return &quota, nil
+    return &quota, nil
 }
 
 func (r *UserRepository) UpdateStorageUsage(userID uuid.UUID, bytesUsed int64) error {

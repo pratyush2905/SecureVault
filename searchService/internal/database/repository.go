@@ -96,9 +96,9 @@ func (r *SearchRepository) buildSearchQuery(req models.SearchRequest, userID uui
 				"query": req.Query,
 				"fields": []string{
 					"original_name^3",
-					"filename^3",      
-					"tags^2",          
-					"content",         
+					"filename^3",
+					"tags^2",
+					"content",
 				},
 				"type":      "best_fields",
 				"fuzziness": "AUTO",
@@ -152,6 +152,14 @@ func (r *SearchRepository) buildSearchQuery(req models.SearchRequest, userID uui
 		mustClauses = append(mustClauses, map[string]interface{}{
 			"term": map[string]interface{}{
 				"uploader_name": req.Uploader,
+			},
+		})
+	}
+
+	if len(req.Tags) > 0 {
+		mustClauses = append(mustClauses, map[string]interface{}{
+			"terms": map[string]interface{}{
+				"tags": req.Tags,
 			},
 		})
 	}

@@ -22,20 +22,6 @@ export interface StorageStats {
   storage_saved_percent: number;
 }
 
-// Helper to get user ID from token (still needed if used in URL)
-const getUserIdFromToken = (): string => {
-  const token = localStorage.getItem('token');
-  if (!token) throw new Error('No token found');
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    if (!payload.user_id) throw new Error("User ID not found in token");
-    return payload.user_id;
-  } catch (error) {
-    console.error("Failed to decode token:", error);
-    throw new Error("Invalid token");
-  }
-};
-
 export const uploadFiles = async (files: FileList): Promise<any> => {
   if (!files || files.length === 0) {
     return Promise.reject(new Error("No files selected."));
@@ -44,23 +30,19 @@ export const uploadFiles = async (files: FileList): Promise<any> => {
   for (let i = 0; i < files.length; i++) {
     formData.append("files", files[i]);
   }
-  const url = `${API_BASE}/files`;
-  // Interceptor automatically adds the token
-  const { data } = await axiosInstance.post(url, formData, {
+  const { data } = await axiosInstance.post(`${API_BASE}/files`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
   return data;
 };
 
 export const getUserFiles = async (): Promise<UploadedFile[]> => {
-  const userId = getUserIdFromToken();
-  const { data } = await axiosInstance.get<UploadedFile[]>(`${API_BASE}/files?user_id=${userId}`);
+  const { data } = await axiosInstance.get<UploadedFile[]>(`${API_BASE}/files`);
   return data;
 };
 
 export const getStorageStats = async (): Promise<StorageStats> => {
-  const userId = getUserIdFromToken();
-  const { data } = await axiosInstance.get<StorageStats>(`${API_BASE}/stats?user_id=${userId}`);
+  const { data } = await axiosInstance.get<StorageStats>(`${API_BASE}/stats`);
   return data;
 };
 

@@ -43,13 +43,14 @@ services:
       - STORAGE_PATH=/app/uploads
       - SEARCH_SERVICE_URL=http://search-service:8083
       - AUTH_SERVICE_URL=http://auth-service:8081
+      - USER_SERVICE_URL=http://user-service:8082
       - ENVIRONMENT=production
     volumes:
       - upload_data:/app/uploads
     depends_on:
       - postgres
       - search-service
-      - auth-service
+      - user-service
 
   search-service:
     build: ./searchService

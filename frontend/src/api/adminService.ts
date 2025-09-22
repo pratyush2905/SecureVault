@@ -17,8 +17,6 @@ export interface SystemStats {
     total_files: number;
     total_size: number;
     unique_files: number;
-    deduplication_rate: number;
-    storage_saved: number;
     storage_saved_percent: number;
   };
   storage: {
@@ -26,14 +24,6 @@ export interface SystemStats {
     total_storage_saved: number;
     deduplication_rate: number;
     average_file_size: number;
-    largest_file: number;
-  };
-  performance: {
-    total_uploads: number;
-    total_downloads: number;
-    total_searches: number;
-    average_response_time: number;
-    error_rate: number;
   };
   last_updated: string;
 }
@@ -75,7 +65,6 @@ export interface AdminResponse<T = any> {
   data?: T;
 }
 
-// FIX 1: Create a dedicated Axios instance for the admin API with the correct baseURL
 const adminApi = axios.create({
   baseURL: 'http://localhost:8084/api/admin',
 });
@@ -89,9 +78,7 @@ adminApi.interceptors.request.use((config) => {
   return config;
 });
 
-// FIX 3: Use a response interceptor to handle all responses and errors globally
 adminApi.interceptors.response.use(
-  // This function runs for any successful response (status code 2xx)
   (response: AxiosResponse<AdminResponse>) => {
     // If the backend indicates an error (e.g., validation failure)
     if (response.data && response.data.success === false) {
@@ -114,14 +101,12 @@ adminApi.interceptors.response.use(
 );
 
 
-// --- API Functions (Now much simpler) ---
 
 // System Statistics - No try/catch, no cache-busting
 export const getSystemStats = (): Promise<SystemStats> => {
   return adminApi.get('/stats');
 };
 
-// ============ USER MANAGEMENT ============
 
 // Get All Users
 export const getUsers = (page = 1, pageSize = 20): Promise<PaginatedResponse<AdminUser>> => {
@@ -149,7 +134,6 @@ export const deleteUser = (userId: string): Promise<void> => {
   return adminApi.delete(`/users/${userId}`);
 };
 
-// ============ FILE MANAGEMENT ============
 
 // Get All Files
 export const getFiles = (page = 1, pageSize = 20): Promise<PaginatedResponse<FileInfo>> => {
@@ -161,9 +145,6 @@ export const deleteFile = (fileId: string, reason: string): Promise<void> => {
   return adminApi.delete(`/files/${fileId}`, { data: { reason } });
 };
 
-// ============ QUOTA MANAGEMENT ============
-
-// Get User Quota
 export const getUserQuota = (userId: string): Promise<{ max_storage_bytes: number; used_storage_bytes: number; available_bytes: number; usage_percentage: number; }> => {
   return adminApi.get(`/users/${userId}/quota`);
 };

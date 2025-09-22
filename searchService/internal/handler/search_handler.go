@@ -3,7 +3,7 @@ package handler
 
 import (
 	"net/http"
-	"strconv"
+	// "strconv"
 	"time"
 
 	"searchService/internal/database"
@@ -20,7 +20,6 @@ type SearchHandler struct {
 func NewSearchHandler(repo *database.SearchRepository) *SearchHandler {
 	return &SearchHandler{repo: repo}
 }
-
 func (h *SearchHandler) SearchFiles(c *gin.Context) {
 	userID, err := uuid.Parse(c.MustGet("userID").(string))
 	if err != nil {
@@ -33,32 +32,35 @@ func (h *SearchHandler) SearchFiles(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
-	// Set default values
 	if req.Page <= 0 {
 		req.Page = 1
 	}
 	if req.PageSize <= 0 {
 		req.PageSize = 20
 	}
+	const dateLayout = "2006-01-02"
 
-	// Parse query parameters
-	if minSizeStr := c.Query("min_size"); minSizeStr != "" {
-		req.MinSize, _ = strconv.ParseInt(minSizeStr, 10, 64)
-	}
-	if maxSizeStr := c.Query("max_size"); maxSizeStr != "" {
-		req.MaxSize, _ = strconv.ParseInt(maxSizeStr, 10, 64)
-	}
 	if startDateStr := c.Query("start_date"); startDateStr != "" {
-		req.StartDate, _ = time.Parse(time.RFC3339, startDateStr)
+		parsedDate, err := time.Parse(time.RFC3339, startDateStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid start_date format. Use ISO 8601."})
+			return
+		}
+		req.StartDate = parsedDate
 	}
+
 	if endDateStr := c.Query("end_date"); endDateStr != "" {
-		req.EndDate, _ = time.Parse(time.RFC3339, endDateStr)
+		parsedDate, err := time.Parse(time.RFC3339, endDateStr)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid end_date format. Use ISO 8601."})
+			return
+		}
+		req.EndDate = parsedDate
 	}
 
 	results, err := h.repo.SearchFiles(req, userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Search failed"})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Search failed", "details": err.Error()})
 		return
 	}
 
