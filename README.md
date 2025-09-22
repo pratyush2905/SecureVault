@@ -131,8 +131,8 @@ It is containerized using **Docker Compose** and provides a complete system incl
 
 ### Step 1: Clone the Repository
 ```bash
-git clone <your-repository-url>
-cd <your-project-directory>
+git clone https://github.com/BalkanID-University/vit-2026-capstone-internship-hiring-task-pratyush2905
+cd vit-2026-capstone-internship-hiring-task-pratyush2905
 ```
 
 ### Step 2: Build and Run Services
