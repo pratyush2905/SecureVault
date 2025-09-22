@@ -17,13 +17,13 @@ const StatCard = ({
   value: string | number;
   icon: React.ReactNode;
 }) => (
-  <Card sx={{ display: "flex", alignItems: "center", p: 2, height: "100%" }}>
-    <Box sx={{ mr: 2 }}>{icon}</Box>
-    <Box>
-      <Typography color="text.secondary" noWrap>
+  <Card sx={{ display: "flex", alignItems: "center", p: 2, height: "100%", minHeight: 120 }}>
+    <Box sx={{ mr: 2, display: { xs: 'none', sm: 'block' } }}>{icon}</Box>
+    <Box sx={{ flexGrow: 1 }}>
+      <Typography color="text.secondary" noWrap variant="body2">
         {title}
       </Typography>
-      <Typography variant="h5" component="div" fontWeight="bold">
+      <Typography variant="h5" component="div" fontWeight="bold" sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' } }}>
         {value}
       </Typography>
     </Box>
@@ -41,9 +41,6 @@ const AdminDashboardPage: React.FC = () => {
     queryFn: getSystemStats,
     retry: 2,
     refetchOnWindowFocus: false,
-    // onSuccess: (data) => {
-    //   console.log("System stats response:", data); // Add this to see actual structure
-    // },
   });
 
   if (isLoading) {
@@ -67,7 +64,6 @@ const AdminDashboardPage: React.FC = () => {
     );
   }
 
-  // Provide fallback values in case the API response structure is different
   const userStats = stats?.users || {
     total_users: 0,
     active_users: 0,
@@ -88,46 +84,35 @@ const AdminDashboardPage: React.FC = () => {
   };
 
   return (
-    <Box>
-      <Typography variant="h4" gutterBottom>
+    <Box mt={-10}>
+      <Typography variant="h4" gutterBottom sx={{ fontSize: { xs: '1.75rem', sm: '2.125rem' } }}>
         System Statistics
       </Typography>
 
-      {/* Using Box with flexbox for layout instead of Grid */}
-      <Box
-        sx={{
-          display: "flex",
-          flexWrap: "wrap",
-          gap: 3,
-          "& > *": {
-            flex: "1 1 calc(25% - 24px)",
-            minWidth: "250px",
-          },
-        }}
-      >
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
         {/* User Stats */}
-        <Box>
+        <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Total Users"
             value={userStats.total_users}
             icon={<PeopleIcon fontSize="large" color="primary" />}
           />
         </Box>
-        <Box>
+        <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Active Users"
             value={userStats.active_users}
             icon={<PeopleIcon fontSize="large" color="success" />}
           />
         </Box>
-        <Box>
+        <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Admin Users"
             value={userStats.admin_users}
             icon={<PeopleIcon fontSize="large" color="secondary" />}
           />
         </Box>
-        <Box>
+        <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Regular Users"
             value={userStats.regular_users}
@@ -136,28 +121,28 @@ const AdminDashboardPage: React.FC = () => {
         </Box>
 
         {/* File & Storage Stats */}
-        <Box>
+        <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Total Files"
             value={fileStats.total_files.toLocaleString()}
             icon={<FolderIcon fontSize="large" color="secondary" />}
           />
         </Box>
-        <Box>
+        <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Unique Files"
             value={fileStats.unique_files.toLocaleString()}
             icon={<FolderIcon fontSize="large" color="info" />}
           />
         </Box>
-        <Box>
+        <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Storage Used"
             value={formatFileSize(storageStats.total_storage_used)}
             icon={<StorageIcon fontSize="large" color="warning" />}
           />
         </Box>
-        <Box>
+        <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Storage Saved"
             value={formatFileSize(storageStats.total_storage_saved)}
@@ -166,7 +151,7 @@ const AdminDashboardPage: React.FC = () => {
         </Box>
 
         {/* Performance & Other Stats */}
-        <Box>
+        <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Deduplication"
             value={
@@ -181,7 +166,7 @@ const AdminDashboardPage: React.FC = () => {
             icon={<SpeedIcon fontSize="large" color="error" />}
           />
         </Box>
-        <Box>
+        <Box sx={{ width: { xs: '100%', sm: 'calc(50% - 16px)', md: 'calc(25% - 16px)' } }}>
           <StatCard
             title="Avg. File Size"
             value={formatFileSize(storageStats.average_file_size)}

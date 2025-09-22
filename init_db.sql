@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS user_profiles (
 -- Create user_quotas table for user service
 CREATE TABLE IF NOT EXISTS user_quotas (
     user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-    max_storage_bytes BIGINT DEFAULT 104857600, -- 100MB default
+    max_storage_bytes BIGINT DEFAULT 10485760, --Default to 10MB 
     used_storage_bytes BIGINT DEFAULT 0,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

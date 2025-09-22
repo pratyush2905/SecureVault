@@ -9,6 +9,8 @@ import {
   Button,
   Chip,
   Stack,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import {
   Search as SearchIcon,
@@ -17,7 +19,6 @@ import {
   ExpandMore as ExpandMoreIcon,
 } from "@mui/icons-material";
 import SearchFilter from "./SearchFilters";
-// import { SearchResponse } from "./SearchFilters";
 import type { SearchFilters, FilterOptions } from "./SearchFilters";
 
 interface EnhancedSearchProps {
@@ -28,7 +29,7 @@ interface EnhancedSearchProps {
   filterOptions?: FilterOptions;
   onSearch: () => void;
   isLoading?: boolean;
-  onClear : () => void;
+  onClear: () => void;
 }
 
 const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
@@ -42,6 +43,9 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
   isLoading = false,
 }) => {
   const [showFilters, setShowFilters] = useState(false);
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const isTablet = useMediaQuery(theme.breakpoints.down('md'));
 
   const handleSearch = () => {
     onSearch();
@@ -64,8 +68,8 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
   );
 
   return (
-    <Paper sx={{ p: 2, mb: 3 }}>
-      <Box display="flex" gap={1} alignItems="center" mb={showFilters ? 2 : 0}>
+    <Paper sx={{ p: { xs: 1, sm: 2 }, mb: 3 }}>
+      <Box display="flex" gap={1} alignItems="center" mb={showFilters ? 2 : 0} flexDirection={{ xs: "column", sm: "row" }}>
         <TextField
           fullWidth
           label="Search by filename, tag, or content..."
@@ -74,40 +78,56 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
           onChange={(e) => setSearchTerm(e.target.value)}
           onKeyPress={handleKeyPress}
           sx={{ flexGrow: 1 }}
+          size={isMobile ? "small" : "medium"}
         />
 
-        <IconButton
-          onClick={handleSearch}
-          disabled={isLoading}
-          sx={{
-            background: "linear-gradient(45deg, #2196F3 30%, #21CBF3 90%)",
-            color: "white",
-            "&:hover": {
-              background: "linear-gradient(45deg, #1976d2 30%, #1e88e5 90%)",
-            },
-            height: "56px",
-            width: "56px",
-          }}
-        >
-          <SearchIcon />
-        </IconButton>
+        <Box display="flex" gap={1} mt={{ xs: 1, sm: 0 }} width={{ xs: "100%", sm: "auto" }}>
+          <IconButton
+            onClick={handleSearch}
+            disabled={isLoading}
+            sx={{
+              background: "linear-gradient(45deg, #2196F3 30%, #21CBF3 90%)",
+              color: "white",
+              "&:hover": {
+                background: "linear-gradient(45deg, #1976d2 30%, #1e88e5 90%)",
+              },
+              height: { xs: "48px", sm: "56px" },
+              width: { xs: "48px", sm: "56px" },
+              minWidth: "auto",
+            }}
+          >
+            <SearchIcon fontSize={isMobile ? "small" : "medium"} />
+          </IconButton>
 
-        <Button
-          variant="outlined"
-          startIcon={<FilterIcon />}
-          endIcon={showFilters ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-          onClick={() => setShowFilters((s) => !s)}
-          sx={{ height: "56px", minWidth: "120px" }}
-        >
-          Filters
-        </Button>
-        <Button onClick={onClear} variant="outlined">
-        Clear
-      </Button>
+          <Button
+            variant="outlined"
+            startIcon={<FilterIcon />}
+            endIcon={showFilters ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+            onClick={() => setShowFilters((s) => !s)}
+            sx={{ 
+              height: { xs: "48px", sm: "56px" }, 
+              minWidth: { xs: "100px", sm: "120px" },
+              fontSize: { xs: "0.75rem", sm: "0.875rem" }
+            }}
+            size={isMobile ? "small" : "medium"}
+          >
+            {isMobile ? "Filters" : "Filters"}
+          </Button>
+          <Button 
+            onClick={onClear} 
+            variant="outlined"
+            sx={{ 
+              height: { xs: "48px", sm: "56px" },
+              fontSize: { xs: "0.75rem", sm: "0.875rem" }
+            }}
+            size={isMobile ? "small" : "medium"}
+          >
+            {isMobile ? "Clear" : "Clear"}
+          </Button>
+        </Box>
       </Box>
 
       <Collapse in={showFilters}>
-        {/* pass setter directly (no wrapper) */}
         <SearchFilter filters={filters} setFilters={setFilters} options={filterOptions} />
       </Collapse>
 
@@ -118,7 +138,7 @@ const EnhancedSearch: React.FC<EnhancedSearchProps> = ({
             Active filters:
           </Typography>
 
-          <Stack direction="row" spacing={1} flexWrap="wrap">
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
             {activeFilters.map(([key, value]) => {
               let label = "";
               switch (key) {

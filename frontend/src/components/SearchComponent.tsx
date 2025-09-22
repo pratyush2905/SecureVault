@@ -4,7 +4,8 @@ import { searchFiles, getFilterOptions } from '../api/searchService';
 import type { SearchParams } from '../api/searchService';
 import {
   Box, TextField, CircularProgress, Typography, Paper, List,
-  ListItem, ListItemText, Divider, Select, MenuItem, InputLabel, FormControl, Pagination
+  ListItem, ListItemText, Divider, Select, MenuItem, InputLabel, FormControl, Pagination,
+  useMediaQuery, useTheme
 } from '@mui/material';
 
 // --- TYPE DEFINITIONS ---
@@ -28,15 +29,17 @@ interface FilterOptions {
 }
 // --- END OF TYPE DEFINITIONS ---
 
-
 const SearchComponent: React.FC = () => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const isTablet = useMediaQuery(theme.breakpoints.down('md'));
+  
   const [filters, setFilters] = useState<SearchParams>({ page: 1 });
   const [debouncedFilters, setDebouncedFilters] = useState<SearchParams>(filters);
-  const [showResults, setShowResults] = useState(false); // New state to control visibility
+  const [showResults, setShowResults] = useState(false);
 
   // Debouncing effect
   useEffect(() => {
-    // Only show results if there's a search query
     if (filters.q && filters.q.trim() !== '') {
       setShowResults(true);
     } else {
@@ -45,7 +48,7 @@ const SearchComponent: React.FC = () => {
 
     const handler = setTimeout(() => {
       setDebouncedFilters(filters);
-    }, 500); // 500ms delay
+    }, 500);
 
     return () => {
       clearTimeout(handler);
@@ -57,12 +60,11 @@ const SearchComponent: React.FC = () => {
     queryFn: getFilterOptions,
   });
 
-  // Fetch search results. `enabled` option prevents initial fetch.
   const { data: searchResults, isLoading: searchLoading } = useQuery<SearchResponse>({
     queryKey: ['searchResults', debouncedFilters],
     queryFn: () => searchFiles(debouncedFilters),
     placeholderData: keepPreviousData,
-    enabled: !!debouncedFilters.q && debouncedFilters.q.trim() !== '', // Only search if there's a query
+    enabled: !!debouncedFilters.q && debouncedFilters.q.trim() !== '',
   });
 
   const handlePageChange = (event: React.ChangeEvent<unknown>, value: number) => {
@@ -70,25 +72,26 @@ const SearchComponent: React.FC = () => {
   };
 
   return (
-    <Paper sx={{ p: 3, mt: 4 }}>
-      <Typography variant="h5" mb={2}>Search Your Files</Typography>
-      <Box display="flex" gap={2} mb={2} flexWrap="wrap" alignItems="center">
+    <Paper sx={{ p: { xs: 2, sm: 3 }, mt: 4 }}>
+      <Typography variant="h5" mb={2} fontSize={{ xs: '1.25rem', sm: '1.5rem' }}>Search Your Files</Typography>
+      <Box display="flex" gap={2} mb={2} flexWrap="wrap" alignItems="center" flexDirection={{ xs: 'column', sm: 'row' }}>
         <TextField
           label="Search by filename, tag, or content..."
           variant="outlined"
           value={filters.q || ''}
           onChange={(e) => setFilters(prev => ({ ...prev, q: e.target.value, page: 1 }))}
-          sx={{ flexGrow: 1, minWidth: '300px' }}
+          sx={{ flexGrow: 1, minWidth: isMobile ? '100%' : '300px' }}
+          size={isMobile ? "small" : "medium"}
         />
-        {/* The filter dropdown is now only visible when searching */}
         {showResults && (
-            <FormControl sx={{ minWidth: 200 }}>
+            <FormControl sx={{ minWidth: isMobile ? '100%' : '200px', mt: { xs: 1, sm: 0 } }}>
               <InputLabel>MIME Type</InputLabel>
               <Select
                 value={filters.type || ''}
                 label=""
                 onChange={(e) => setFilters(prev => ({ ...prev, type: e.target.value, page: 1 }))}
                 disabled={filtersLoading}
+                size={isMobile ? "small" : "medium"}
               >
                 <MenuItem value=""><em>All Types</em></MenuItem>
                 {(filterOptions?.mime_types ?? []).map(type => (
@@ -99,7 +102,6 @@ const SearchComponent: React.FC = () => {
         )}
       </Box>
 
-      {/* The results section is now only visible when you've started a search */}
       {showResults && (
         <>
             <Divider sx={{ my: 2 }} />
@@ -109,12 +111,18 @@ const SearchComponent: React.FC = () => {
                 <Typography variant="body2" color="text.secondary" mb={1}>
                     Found {searchResults.total} results (took {searchResults.took_ms}ms)
                 </Typography>
-                <List>
+                <List sx={{ maxHeight: '400px', overflow: 'auto' }}>
                     {(searchResults.results ?? []).map(file => (
-                    <ListItem key={file.id} divider>
+                    <ListItem key={file.id} divider sx={{ px: { xs: 0.5, sm: 1 } }}>
                         <ListItemText
                         primary={file.original_name}
                         secondary={`Type: ${file.mime_type} | Size: ${file.size} bytes`}
+                        primaryTypographyProps={{ 
+                          fontSize: isMobile ? '0.875rem' : '1rem',
+                          noWrap: true,
+                          textOverflow: 'ellipsis'
+                        }}
+                        secondaryTypographyProps={{ fontSize: isMobile ? '0.75rem' : '0.875rem' }}
                         />
                     </ListItem>
                     ))}
@@ -126,6 +134,7 @@ const SearchComponent: React.FC = () => {
                         page={filters.page}
                         onChange={handlePageChange}
                         color="primary"
+                        size={isMobile ? "small" : "medium"}
                     />
                     </Box>
                 )}

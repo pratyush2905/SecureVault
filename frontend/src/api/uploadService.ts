@@ -5,6 +5,7 @@ const API_BASE = 'http://localhost:8080/api';
 // --- TYPE DEFINITIONS ---
 export interface UploadedFile {
   id: string;
+  user_id: string;
   original_name: string;
   mime_type: string;
   uploaded_at: string;

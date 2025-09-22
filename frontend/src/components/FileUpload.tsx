@@ -14,6 +14,7 @@ import {
   IconButton,
   Paper,
   useTheme,
+  useMediaQuery,
 } from "@mui/material";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -22,11 +23,11 @@ import { formatFileSize } from "../utils/formatSize";
 const FileUpload: React.FC = () => {
   const queryClient = useQueryClient();
   const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [acceptedFiles, setAcceptedFiles] = useState<File[]>([]);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
 
   const onDrop = useCallback((droppedFiles: File[]) => {
-    // This now REPLACES the list with the newly dropped files
     setAcceptedFiles(droppedFiles);
   }, []);
 
@@ -41,7 +42,7 @@ const FileUpload: React.FC = () => {
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
-    padding: "20px",
+    padding: isMobile ? "16px" : "20px",
     borderWidth: 2,
     borderRadius: theme.shape.borderRadius,
     borderColor: theme.palette.divider,
@@ -51,7 +52,7 @@ const FileUpload: React.FC = () => {
     outline: "none",
     transition: "border .24s ease-in-out",
     textAlign: "center",
-    minHeight: "150px",
+    minHeight: isMobile ? "120px" : "150px",
   };
 
   const activeStyle = {
@@ -68,7 +69,6 @@ const FileUpload: React.FC = () => {
 
   const uploadMutation = useMutation({
     mutationFn: (files: File[]) => {
-      // The uploadFiles function from your service expects a FileList
       const dataTransfer = new DataTransfer();
       files.forEach((file) => dataTransfer.items.add(file));
       return uploadFiles(dataTransfer.files);
@@ -101,31 +101,44 @@ const FileUpload: React.FC = () => {
           edge="end"
           aria-label="delete"
           onClick={() => removeFile(file)}
+          size="small"
         >
-          <DeleteIcon />
+          <DeleteIcon fontSize={isMobile ? "small" : "medium"} />
         </IconButton>
       }
+      sx={{ px: { xs: 0.5, sm: 1 } }}
     >
-      <ListItemText primary={file.name} secondary={formatFileSize(file.size)} />
+      <ListItemText 
+        primary={file.name} 
+        secondary={formatFileSize(file.size)}
+        primaryTypographyProps={{ 
+          fontSize: isMobile ? "0.875rem" : "1rem",
+          noWrap: true,
+          textOverflow: "ellipsis",
+          maxWidth: isMobile ? "200px" : "none"
+        }}
+        secondaryTypographyProps={{ fontSize: isMobile ? "0.75rem" : "0.875rem" }}
+      />
     </ListItem>
   ));
 
   return (
-    <Paper elevation={2} sx={{ p: 3 }}>
-      <Typography variant="h6" mb={2}>
+    <Paper elevation={2} sx={{ p: { xs: 2, sm: 3 } }}>
+      <Typography variant="h6" mb={2} fontSize={{ xs: "1.1rem", sm: "1.25rem" }}>
         Upload New Files
       </Typography>
       <Box {...getRootProps({ style })}>
         <input {...getInputProps()} />
-        <UploadFileIcon sx={{ fontSize: 40, mb: 1 }} />
-        <Typography>
-          Drag & drop some files here, or click the button below to select files
+        <UploadFileIcon sx={{ fontSize: isMobile ? 30 : 40, mb: 1 }} />
+        <Typography variant={isMobile ? "body2" : "body1"}>
+          Drag & drop files here, or click to select files
         </Typography>
         <Button
           variant="outlined"
           component="label"
           sx={{ mt: 2 }}
           disabled={uploadMutation.isPending}
+          size={isMobile ? "small" : "medium"}
         >
           Choose Files
           <input
@@ -139,8 +152,12 @@ const FileUpload: React.FC = () => {
 
       {acceptedFiles.length > 0 && (
         <Box mt={2}>
-          <Typography variant="subtitle1">Files to upload:</Typography>
-          <List dense>{fileList}</List>
+          <Typography variant="subtitle1" fontSize={{ xs: "0.875rem", sm: "1rem" }}>
+            Files to upload:
+          </Typography>
+          <List dense sx={{ maxHeight: "200px", overflow: "auto" }}>
+            {fileList}
+          </List>
           <Button
             variant="contained"
             fullWidth
@@ -152,6 +169,7 @@ const FileUpload: React.FC = () => {
               ) : null
             }
             sx={{ mt: 1 }}
+            size={isMobile ? "small" : "medium"}
           >
             {uploadMutation.isPending
               ? "Uploading..."

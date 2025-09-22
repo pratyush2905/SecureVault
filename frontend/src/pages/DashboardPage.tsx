@@ -16,7 +16,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../context/AuthContext";
 import { useAppTheme } from "../context/ThemeContext";
-// import FileDocument
+import { useNavigate } from "react-router-dom";
 
 // API Services
 import {
@@ -57,33 +57,36 @@ import DeleteIcon from "@mui/icons-material/Delete";
 // Helper function to get file size safely
 const getFileSize = (file: UploadedFile | FileDocument): number => {
   if (
-    'content' in file &&
+    "content" in file &&
     file.content &&
-    typeof file.content === 'object' &&
-    'size' in file.content
+    typeof file.content === "object" &&
+    "size" in file.content
   ) {
     return (file.content as { size: number }).size;
-  } else if ('size' in file) {
+  } else if ("size" in file) {
     return file.size;
   }
   return 0;
 };
 
-
-// Helper function to check if file belongs to current user
-const isFileOwnedByUser = (file: UploadedFile | FileDocument, userId?: string): boolean => {
-  if ('user_id' in file) {
+const isFileOwnedByUser = (
+  file: UploadedFile | FileDocument,
+  userId?: string
+): boolean => {
+  if ("user_id" in file && file.user_id) {
     return file.user_id === userId;
   }
-  // For UploadedFile type, we need to check differently if it doesn't have user_id
-  // Assuming UploadedFile has a user property or we need to handle it differently
-  return true; // Default to true if we can't determine ownership
+  if ("user_id" in file) {
+    return file.user_id === userId;
+  }
+  return false;
 };
 
 const DashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { user, logout } = useAuth();
   const { mode, toggleTheme } = useAppTheme();
+  const navigate = useNavigate();
 
   // --- STATE ---
   const [copiedFileId, setCopiedFileId] = useState<string | null>(null);
@@ -130,7 +133,6 @@ const DashboardPage: React.FC = () => {
     queryFn: getStorageStats,
   });
 
-  // Regular files query (no search)
   const {
     data: regularFiles = [],
     isLoading: areRegularFilesLoading,
@@ -138,22 +140,20 @@ const DashboardPage: React.FC = () => {
   } = useQuery({
     queryKey: ["files"],
     queryFn: getUserFiles,
-    enabled: !isSearching, // Only fetch when not searching
+    enabled: !isSearching,
   });
 
-  // Filter options query
   const { data: filterOptions, isLoading: areOptionsLoading } = useQuery({
     queryKey: ["filterOptions"],
     queryFn: getFilterOptions,
   });
 
-  // Search query - manually triggered
   const [searchResults, setSearchResults] = useState<SearchResponse | null>(
     null
   );
   const [isSearchLoading, setIsSearchLoading] = useState(false);
 
-  // --- Error Handling Effects for Queries ---
+  // --- Error Handling Effects ---
   useEffect(() => {
     if (profileError) handleApiError(profileError);
   }, [profileError]);
@@ -180,7 +180,7 @@ const DashboardPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ["quota"] });
       queryClient.invalidateQueries({ queryKey: ["files"] });
       queryClient.invalidateQueries({ queryKey: ["storageStats"] });
-      setSearchResults(null); // Clear search results to refetch
+      setSearchResults(null);
       setSnackbarMessage("File deleted successfully!");
       setSnackbarSeverity("success");
       setSnackbarOpen(true);
@@ -214,7 +214,7 @@ const DashboardPage: React.FC = () => {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["files"] });
-      setSearchResults(null); // Clear search results to refetch
+      setSearchResults(null);
     },
   });
 
@@ -229,7 +229,6 @@ const DashboardPage: React.FC = () => {
 
   const handleSearch = async () => {
     if (!searchTerm && Object.keys(filters).length === 0) {
-      // If no search term or filters, show all files
       setIsSearching(false);
       setSearchResults(null);
       return;
@@ -292,7 +291,7 @@ const DashboardPage: React.FC = () => {
     }
   }, [profile, mode, toggleTheme]);
 
-  // Determine which files to display
+  // --- FILES DISPLAY ---
   const displayFiles = isSearching
     ? searchResults?.results || []
     : regularFiles || [];
@@ -405,7 +404,6 @@ const DashboardPage: React.FC = () => {
         onSearch={handleSearch}
         onClear={handleClearSearch}
         isLoading={isSearchLoading}
-        // isSearchActive={isSearching}
       />
 
       <Box mt={4}>
@@ -440,7 +438,7 @@ const DashboardPage: React.FC = () => {
                 {displayFiles.map((file) => {
                   const isOwned = isFileOwnedByUser(file, user?.id);
                   const fileSize = getFileSize(file);
-                  
+
                   return (
                     <tr key={file.id} style={{ borderBottom: "1px solid #ddd" }}>
                       <td style={{ padding: "8px" }}>
@@ -456,7 +454,7 @@ const DashboardPage: React.FC = () => {
                           )}
                           {!isOwned && (
                             <Chip
-                              label="Shared"
+                              label="Shared with you"
                               color="info"
                               size="small"
                               variant="outlined"
@@ -548,14 +546,38 @@ const DashboardPage: React.FC = () => {
         </Alert>
       </Snackbar>
 
-      <Button
-        variant="contained"
-        color="secondary"
-        onClick={handleLogout}
-        sx={{ mt: 3 }}
+      {/* Admin + Logout Buttons */}
+      <Box
+        mt={3}
+        display="flex"
+        flexDirection={{ xs: "column", sm: "row" }}
+        gap={2}
       >
-        Logout
-      </Button>
+        {user?.role === "admin" && (
+          <Button
+            variant="contained"
+            color="primary"
+            onClick={() => navigate("/admin")}
+            sx={{
+              flex: 1,
+              minWidth: { xs: "100%", sm: "200px" },
+            }}
+          >
+            Go to Admin Dashboard
+          </Button>
+        )}
+        <Button
+          variant="contained"
+          color="secondary"
+          onClick={handleLogout}
+          sx={{
+            flex: 1,
+            minWidth: { xs: "100%", sm: "200px" },
+          }}
+        >
+          Logout
+        </Button>
+      </Box>
     </Box>
   );
 };

@@ -11,6 +11,8 @@ import {
   CircularProgress,
   Alert,
   Tooltip,
+  useTheme,
+  useMediaQuery,
 } from "@mui/material";
 import LockOpenIcon from "@mui/icons-material/LockOpen";
 import CloudUploadIcon from "@mui/icons-material/CloudUpload";
@@ -29,7 +31,12 @@ import RateLimitToast from "../components/RateLimitToast";
 const HomePage: React.FC = () => {
   const { isAuthenticated } = useAuth();
   const { mode } = useAppTheme();
-  const [rateLimitError, setRateLimitError] = useState<{ open: boolean; retryAfter: number | null }>({ open: false, retryAfter: null });
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const [rateLimitError, setRateLimitError] = useState<{
+    open: boolean;
+    retryAfter: number | null;
+  }>({ open: false, retryAfter: null });
 
   // API Error Handler
   const handleApiError = (error: unknown) => {
@@ -49,7 +56,7 @@ const HomePage: React.FC = () => {
   } = useQuery<PublicFile[], Error>({
     queryKey: ["publicFiles"],
     queryFn: getPublicFiles,
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    staleTime: 5 * 60 * 1000,
   });
 
   useEffect(() => {
@@ -60,7 +67,6 @@ const HomePage: React.FC = () => {
     return `http://localhost:8080/public/download/${fileId}`;
   };
 
-  // Function to get file icon based on mime type
   const getFileIcon = (mimeType: string) => {
     if (mimeType.includes("image")) return "🖼️";
     if (mimeType.includes("audio")) return "🎵";
@@ -92,7 +98,7 @@ const HomePage: React.FC = () => {
         sx={{
           bgcolor: "primary.main",
           color: "white",
-          py: 8,
+          py: { xs: 6, sm: 8 },
           textAlign: "center",
           background:
             mode === "light"
@@ -102,30 +108,48 @@ const HomePage: React.FC = () => {
         }}
       >
         <Container maxWidth="md">
-          <LockOpenIcon sx={{ fontSize: 80, mb: 2 }} />
+          <LockOpenIcon sx={{ fontSize: { xs: 60, sm: 80 }, mb: 2 }} />
           <Typography
-            variant="h2"
+            variant={isMobile ? "h3" : "h2"}
             component="h1"
             gutterBottom
-            sx={{ fontWeight: 700, textShadow: "2px 2px 4px rgba(0,0,0,0.3)" }}
+            sx={{
+              fontWeight: 700,
+              textShadow: "2px 2px 4px rgba(0,0,0,0.3)",
+              fontSize: { xs: "2rem", sm: "3rem" },
+            }}
           >
             Secure Vault
           </Typography>
-          <Typography variant="h5" component="p" sx={{ mb: 4, opacity: 0.9 }}>
+          <Typography
+            variant={isMobile ? "h6" : "h5"}
+            component="p"
+            sx={{
+              mb: 4,
+              opacity: 0.9,
+              px: { xs: 1, sm: 0 },
+            }}
+          >
             Your secure and efficient storage vault solution. Store, share, and
             manage your files with ease.
           </Typography>
           {!isAuthenticated && (
-            <Box>
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: { xs: "column", sm: "row" },
+                justifyContent: "center",
+                gap: 2,
+              }}
+            >
               <Button
                 variant="contained"
                 color="secondary"
-                size="large"
+                size={isMobile ? "medium" : "large"}
                 component={Link}
                 to="/register"
                 startIcon={<CloudUploadIcon />}
                 sx={{
-                  mr: 2,
                   px: 4,
                   py: 1.5,
                   borderRadius: 50,
@@ -139,7 +163,7 @@ const HomePage: React.FC = () => {
               <Button
                 variant="outlined"
                 color="inherit"
-                size="large"
+                size={isMobile ? "medium" : "large"}
                 component={Link}
                 to="/login"
                 sx={{
@@ -161,7 +185,7 @@ const HomePage: React.FC = () => {
             <Button
               variant="contained"
               color="secondary"
-              size="large"
+              size={isMobile ? "medium" : "large"}
               component={Link}
               to="/dashboard"
               startIcon={<CloudUploadIcon />}
@@ -181,18 +205,22 @@ const HomePage: React.FC = () => {
       </Box>
 
       {/* Public Files Section */}
-      <Container maxWidth="lg" sx={{ my: 6 }}>
+      <Container maxWidth="xl" sx={{ my: { xs: 4, sm: 6 }, px: { xs: 2, sm: 3 } }}>
         <Typography
-          variant="h4"
+          variant={isMobile ? "h5" : "h4"}
           component="h2"
           align="center"
           gutterBottom
-          sx={{ fontWeight: 600, color: "primary.dark", mb: 2 }}
+          sx={{
+            fontWeight: 600,
+            color: "primary.dark",
+            mb: 2,
+          }}
         >
           Explore Public Files
         </Typography>
         <Typography
-          variant="h6"
+          variant={isMobile ? "body1" : "h6"}
           align="center"
           color="text.secondary"
           sx={{ mb: 4 }}
@@ -216,13 +244,15 @@ const HomePage: React.FC = () => {
           <Paper
             elevation={2}
             sx={{
-              p: 6,
+              p: { xs: 4, sm: 6 },
               borderRadius: 3,
               textAlign: "center",
               bgcolor: "background.paper",
             }}
           >
-            <InsertDriveFileIcon sx={{ fontSize: 60, color: "text.secondary", mb: 2 }} />
+            <InsertDriveFileIcon
+              sx={{ fontSize: 60, color: "text.secondary", mb: 2 }}
+            />
             <Typography variant="h6" color="text.secondary" gutterBottom>
               No public files available yet
             </Typography>
@@ -235,10 +265,9 @@ const HomePage: React.FC = () => {
         {!isLoading && !isError && publicFiles.length > 0 && (
           <Box
             sx={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: 3,
-              justifyContent: { xs: "center", sm: "flex-start" },
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+              gap: 4,
             }}
           >
             {publicFiles.map((file) => (
@@ -246,18 +275,25 @@ const HomePage: React.FC = () => {
                 key={file.id}
                 elevation={2}
                 sx={{
-                  width: { xs: "100%", sm: "calc(50% - 12px)", md: "calc(33.333% - 16px)" },
-                  maxWidth: 400,
                   display: "flex",
                   flexDirection: "column",
-                  transition: "transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out",
+                  transition:
+                    "transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out",
                   "&:hover": {
                     transform: "translateY(-4px)",
                     boxShadow: 6,
                   },
                 }}
               >
-                <Box sx={{ p: 3, flexGrow: 1 }}>
+                <Box
+                  sx={{
+                    p: { xs: 2, sm: 3 },
+                    flexGrow: 1,
+                    display: "flex",
+                    flexDirection: "column",
+                  }}
+                >
+                  {/* Uploader Info */}
                   <Box sx={{ display: "flex", alignItems: "center", mb: 2 }}>
                     <Avatar
                       sx={{
@@ -265,12 +301,13 @@ const HomePage: React.FC = () => {
                         mr: 2,
                         width: 40,
                         height: 40,
+                        flexShrink: 0,
                       }}
                     >
                       <PersonIcon />
                     </Avatar>
-                    <Box>
-                      <Typography variant="body2" fontWeight="medium">
+                    <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+                      <Typography variant="body2" fontWeight="medium" noWrap>
                         {file.uploader_name || "Anonymous"}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
@@ -282,45 +319,49 @@ const HomePage: React.FC = () => {
                     </Box>
                   </Box>
 
-                  <Box sx={{ display: "flex", alignItems: "center", mb: 2 }}>
-                    <Typography
-                      variant="h4"
-                      sx={{ mr: 1, fontSize: "2rem" }}
-                    >
-                      {getFileIcon(file.mime_type)}
-                    </Typography>
-                    <Tooltip title={file.original_name} placement="top">
+                  {/* File Info */}
+                  <Box sx={{ mb: 2, flexGrow: 1 }}>
+                    <Box sx={{ display: "flex", alignItems: "center", mb: 1 }}>
                       <Typography
-                        variant="h6"
-                        component="h3"
-                        sx={{
-                          fontWeight: 600,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
+                        variant="h4"
+                        sx={{ mr: 1, fontSize: "2rem", flexShrink: 0 }}
                       >
-                        {file.original_name}
+                        {getFileIcon(file.mime_type)}
                       </Typography>
-                    </Tooltip>
-                  </Box>
+                      <Tooltip title={file.original_name} placement="top">
+                        <Typography
+                          variant="h6"
+                          component="h3"
+                          sx={{
+                            fontWeight: 600,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            fontSize: { xs: "1rem", sm: "1.25rem" },
+                          }}
+                        >
+                          {file.original_name}
+                        </Typography>
+                      </Tooltip>
+                    </Box>
 
-                  <Box sx={{ mb: 2 }}>
                     <Chip
                       label={file.mime_type}
                       size="small"
                       variant="outlined"
-                      sx={{ mr: 1, mb: 1 }}
+                      sx={{ width: "fit-content" }}
                     />
                   </Box>
 
                   <Divider sx={{ my: 2 }} />
 
+                  {/* Download Section */}
                   <Box
                     sx={{
                       display: "flex",
                       justifyContent: "space-between",
                       alignItems: "center",
+                      mt: "auto",
                     }}
                   >
                     <Box sx={{ display: "flex", alignItems: "center" }}>
@@ -345,6 +386,7 @@ const HomePage: React.FC = () => {
                         borderRadius: 2,
                         textTransform: "none",
                         fontWeight: 600,
+                        whiteSpace: "nowrap",
                       }}
                     >
                       Download

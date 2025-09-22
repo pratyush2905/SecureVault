@@ -156,14 +156,6 @@ func (r *SearchRepository) buildSearchQuery(req models.SearchRequest, userID uui
 		})
 	}
 
-	if len(req.Tags) > 0 {
-		mustClauses = append(mustClauses, map[string]interface{}{
-			"terms": map[string]interface{}{
-				"tags": req.Tags,
-			},
-		})
-	}
-
 	// Security filter - user can only see their files or public files
 	filterClauses = append(filterClauses, map[string]interface{}{
 		"bool": map[string]interface{}{

@@ -9,6 +9,8 @@ import {
   Snackbar,
   Alert,
   CircularProgress,
+  useTheme,
+  useMediaQuery,
 } from "@mui/material";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
@@ -16,6 +18,8 @@ import { useAuth } from "../context/AuthContext";
 const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -43,12 +47,23 @@ const LoginPage: React.FC = () => {
       display="flex"
       justifyContent="center"
       alignItems="center"
-      height="100vh"
+      minHeight="100vh"
       bgcolor="background.default"
+      p={2}
     >
-      <Card sx={{ minWidth: 400, p: 3, borderRadius: 3 }}>
+      <Card sx={{ 
+        width: '100%', 
+        maxWidth: 400, 
+        p: { xs: 2, sm: 3 }, 
+        borderRadius: 3 
+      }}>
         <CardContent>
-          <Typography variant="h5" mb={3} align="center" fontWeight="bold">
+          <Typography 
+            variant={isMobile ? "h6" : "h5"} 
+            mb={3} 
+            align="center" 
+            fontWeight="bold"
+          >
             Login to Secure Vault
           </Typography>
           <TextField
@@ -59,6 +74,7 @@ const LoginPage: React.FC = () => {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             disabled={isLoading}
+            size={isMobile ? "small" : "medium"}
           />
           <TextField
             label="Password"
@@ -69,19 +85,20 @@ const LoginPage: React.FC = () => {
             onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && !isLoading && handleLogin()}
             disabled={isLoading}
+            size={isMobile ? "small" : "medium"}
           />
           <Button
             variant="contained"
             color="primary"
             fullWidth
-            size="large"
+            size={isMobile ? "medium" : "large"}
             sx={{ mt: 2, py: 1.5 }}
             onClick={handleLogin}
             disabled={isLoading}
           >
             {isLoading ? <CircularProgress size={24} /> : "Login"}
           </Button>
-          <Typography mt={2} align="center">
+          <Typography mt={2} align="center" variant="body2">
             Don't have an account?{" "}
             <RouterLink to="/register" style={{ textDecoration: "none" }}>
               <Typography

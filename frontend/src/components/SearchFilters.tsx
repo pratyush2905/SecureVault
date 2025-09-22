@@ -8,6 +8,8 @@ import {
   TextField,
   Typography,
   Button,
+  useMediaQuery,
+  useTheme,
 } from "@mui/material";
 import { Clear as ClearIcon } from "@mui/icons-material";
 
@@ -36,6 +38,9 @@ interface Props {
 }
 
 const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+
   const handleFilterChange = (field: keyof SearchFilters, value: string | number | undefined) => {
     setFilters(prev => {
       const newFilters = { ...prev };
@@ -72,7 +77,7 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
   return (
     <Box
       sx={{
-        p: 2,
+        p: { xs: 1, sm: 2 },
         border: "1px solid",
         borderColor: "divider",
         borderRadius: 2,
@@ -85,14 +90,17 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
         justifyContent="space-between"
         alignItems="center"
         mb={2}
+        flexDirection={isMobile ? "column" : "row"}
+        gap={isMobile ? 1 : 0}
       >
-        <Typography variant="h6">Advanced Filters</Typography>
+        <Typography variant="h6" fontSize={{ xs: '1rem', sm: '1.25rem' }}>Advanced Filters</Typography>
         <Button
           variant="text"
           size="small"
           color="error"
           startIcon={<ClearIcon />}
           onClick={clearFilters}
+          sx={{ fontSize: { xs: '0.75rem', sm: '0.875rem' } }}
         >
           Clear Filters
         </Button>
@@ -107,8 +115,8 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
         }}
       >
         {/* MIME Type */}
-        <Box sx={{ flex: "1 1 200px", minWidth: 0 }}>
-          <FormControl fullWidth variant="outlined">
+        <Box sx={{ flex: "1 1 200px", minWidth: 0, width: isMobile ? '100%' : 'auto' }}>
+          <FormControl fullWidth variant="outlined" size={isMobile ? "small" : "medium"}>
             <InputLabel id="mime-type-label">MIME Type</InputLabel>
             <Select
               labelId="mime-type-label"
@@ -131,8 +139,8 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
         </Box>
 
         {/* Uploader */}
-        <Box sx={{ flex: "1 1 200px", minWidth: 0 }}>
-          <FormControl fullWidth variant="outlined">
+        <Box sx={{ flex: "1 1 200px", minWidth: 0, width: isMobile ? '100%' : 'auto' }}>
+          <FormControl fullWidth variant="outlined" size={isMobile ? "small" : "medium"}>
             <InputLabel id="uploader-label">Uploader</InputLabel>
             <Select
               labelId="uploader-label"
@@ -145,36 +153,70 @@ const SearchFilter: React.FC<Props> = ({ filters, setFilters, options }) => {
               <MenuItem value="">
                 <em>All Uploaders</em>
               </MenuItem>
-              {(options?.uploaders ?? []).map((name) => (
-                <MenuItem key={name} value={name}>
-                  {name}
+              {(options?.uploaders ?? []).map((uploader) => (
+                <MenuItem key={uploader} value={uploader}>
+                  {uploader}
                 </MenuItem>
               ))}
             </Select>
           </FormControl>
         </Box>
 
-        {/* Start Date */}
-        <Box sx={{ flex: "1 1 200px", minWidth: 0 }}>
+        {/* Date Range */}
+        <Box sx={{ flex: "1 1 200px", minWidth: 0, width: isMobile ? '100%' : 'auto' }}>
           <TextField
             fullWidth
-            label="Start Date"
+            label="From Date"
             type="date"
-            value={filters.start_date ?? ""}
-            onChange={(e) => handleFilterChange("start_date", e.target.value)}
             InputLabelProps={{ shrink: true }}
+            value={filters.start_date ? new Date(filters.start_date).toISOString().split('T')[0] : ""}
+            onChange={(e) => handleFilterChange("start_date", e.target.value)}
+            size={isMobile ? "small" : "medium"}
           />
         </Box>
 
-        {/* End Date */}
-        <Box sx={{ flex: "1 1 200px", minWidth: 0 }}>
+        <Box sx={{ flex: "1 1 200px", minWidth: 0, width: isMobile ? '100%' : 'auto' }}>
           <TextField
             fullWidth
-            label="End Date"
+            label="To Date"
             type="date"
-            value={filters.end_date ?? ""}
-            onChange={(e) => handleFilterChange("end_date", e.target.value)}
             InputLabelProps={{ shrink: true }}
+            value={filters.end_date ? new Date(filters.end_date).toISOString().split('T')[0] : ""}
+            onChange={(e) => handleFilterChange("end_date", e.target.value)}
+            size={isMobile ? "small" : "medium"}
+          />
+        </Box>
+
+        {/* Size Range */}
+        <Box sx={{ flex: "1 1 200px", minWidth: 0, width: isMobile ? '100%' : 'auto' }}>
+          <TextField
+            fullWidth
+            label="Min Size (bytes)"
+            type="number"
+            value={filters.min_size ?? ""}
+            onChange={(e) =>
+              handleFilterChange(
+                "min_size",
+                e.target.value ? Number(e.target.value) : undefined
+              )
+            }
+            size={isMobile ? "small" : "medium"}
+          />
+        </Box>
+
+        <Box sx={{ flex: "1 1 200px", minWidth: 0, width: isMobile ? '100%' : 'auto' }}>
+          <TextField
+            fullWidth
+            label="Max Size (bytes)"
+            type="number"
+            value={filters.max_size ?? ""}
+            onChange={(e) =>
+              handleFilterChange(
+                "max_size",
+                e.target.value ? Number(e.target.value) : undefined
+              )
+            }
+            size={isMobile ? "small" : "medium"}
           />
         </Box>
       </Box>

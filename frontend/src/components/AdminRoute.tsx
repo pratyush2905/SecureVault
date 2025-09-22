@@ -10,7 +10,7 @@ const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Show loading spinner while checking authentication
   if (isLoading) {
     return (
-      <Box display="flex" justifyContent="center" alignItems="center" height="50vh">
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="50vh" px={2}>
         <CircularProgress />
       </Box>
     );
